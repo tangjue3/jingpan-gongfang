@@ -643,34 +643,49 @@ function openModal() {
     .sort((a, b) => b.size - a.size)
     .map((n) => `<div class="mitem"><span class="p">${esc(n.path)}</span><span class="s">${fmt(n.size)}</span></div>`)
     .join("");
-  $("#modalInput").value = "";
-  $("#modalOk").disabled = true;
+  $("#modalOk").disabled = false;
+  $("#modalOk").textContent = "确认删除";
   $("#modal").classList.add("on");
-  setTimeout(() => $("#modalInput").focus(), 60);
+  setTimeout(() => $("#modalCancel").focus(), 60);
 }
 
 async function doDelete() {
   const list = markedNodes();
   if (!list.length) return;
-  $("#modalOk").disabled = true;
-  $("#modalOk").textContent = "删除中…";
+  const btn = $("#modalOk");
+  btn.disabled = true;
+  btn.textContent = "删除中…";
+
+  let data;
+  const ctrl = new AbortController();
+  const guard = setTimeout(() => ctrl.abort(), 30000);
   try {
     const res = await fetch("/api/delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ confirm: "确认删除", paths: list.map((n) => n.path) }),
+      signal: ctrl.signal,
     });
-    const data = await res.json();
+    data = await res.json();
     if (!data.ok) throw new Error(data.error || "删除失败");
-    applyDeleted(list, data.results);
-    $("#modal").classList.remove("on");
-    toast(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}${data.failed ? `，${data.failed} 项失败` : ""}`);
   } catch (e) {
-    toast("删除失败：" + e.message);
+    toast(e.name === "AbortError" ? "请求超时，请刷新确认实际结果" : "删除失败：" + e.message);
+    btn.textContent = "确认删除";
+    btn.disabled = false;
+    return;
   } finally {
-    $("#modalOk").textContent = "确认删除";
-    $("#modalOk").disabled = false;
+    clearTimeout(guard);
   }
+
+  // 服务端已经删完了。即便界面更新出错，也不能把弹窗卡在"删除中"。
+  try {
+    applyDeleted(list, data.results);
+  } catch (e) {
+    console.error("界面状态更新失败，建议刷新页面", e);
+  }
+  closeModal();
+  toast(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}` +
+        (data.failed ? `，${data.failed} 项失败` : ""));
 }
 
 function invalidate(nd) {
@@ -1056,8 +1071,8 @@ function showTip(nd, px, py) {
 
 function closeModal() {
   $("#modal").classList.remove("on");
-  $("#modalInput").value = "";
-  $("#modalOk").disabled = true;
+  $("#modalOk").disabled = false;
+  $("#modalOk").textContent = "确认删除";
 }
 
 let toastTimer = null;
@@ -1122,9 +1137,6 @@ function init() {
   });
   $("#modalCancel").addEventListener("click", closeModal);
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
-  $("#modalInput").addEventListener("input", (e) => {
-    $("#modalOk").disabled = e.target.value.trim() !== "确认删除";
-  });
   $("#modalOk").addEventListener("click", doDelete);
   $("#btnRescan").addEventListener("click", () => {
     if (DEMO) { toast("演示数据不支持重新扫描"); return; }

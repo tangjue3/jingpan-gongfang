@@ -81,7 +81,7 @@ function getJSON(path) {
   }
 
   if (process.env.EVAL2) {
-    const r2 = await send("Runtime.evaluate", { expression: process.env.EVAL2, returnByValue: true });
+    const r2 = await send("Runtime.evaluate", { expression: process.env.EVAL2, returnByValue: true, awaitPromise: true });
     console.log("eval2:", String(JSON.stringify(r2.result && r2.result.result && r2.result.result.value)).slice(0, 600));
   }
 

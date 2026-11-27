@@ -302,11 +302,6 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
   font-size: 12px; color: #8a2f22; background: #fdf0ee; border-radius: 8px;
   padding: 9px 11px; line-height: 1.6; margin-bottom: 12px;
 }
-.modal-f input {
-  width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line-strong);
-  outline: none; margin-bottom: 11px; background: #fbfbf8;
-}
-.modal-f input:focus { border-color: var(--danger); background: #fff; }
 .modal-f .btns { display: flex; gap: 9px; justify-content: flex-end; }
 
 /* ---------------- 状态层 ---------------- */
