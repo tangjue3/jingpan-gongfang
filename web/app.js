@@ -235,13 +235,14 @@ function drawNode(nd, depth) {
   if (sx > S.W || sy > S.H || sx + sw < 0 || sy + sh < 0) return false;
   if (sw < 0.6 || sh < 0.6) return false;
 
-  const dimmed = S.filter !== "all" && RISK_KEY[nd.risk] !== S.filter;
+  const rk = riskOf(nd);
+  const dimmed = S.filter !== "all" && RISK_KEY[rk] !== S.filter;
   const marked = nd.i >= 0 && S.marked.has(nd.i);
   const selected = S.selected === nd;
   const hovered = S.hover === nd;
 
   if (depth > 0) {
-    const base = shade(RISK_RGB[nd.risk] || RISK_RGB[3], depth);
+    const base = shade(RISK_RGB[rk] || RISK_RGB[3], depth);
     const vis = clamp((Math.min(sw, sh) - 3) / 44, 0.2, 1);
     const a = dimmed ? 0.1 : marked ? 1 : vis;
     ctx.globalAlpha = a;
@@ -301,7 +302,7 @@ function fitText(ctx, text, maxW) {
 
 function drawLabel(nd, sx, sy, sw, sh, depth) {
   const ctx = S.ctx;
-  const base = shade(RISK_RGB[nd.risk] || RISK_RGB[3], depth);
+  const base = shade(RISK_RGB[riskOf(nd)] || RISK_RGB[3], depth);
   const dark = lum(base) > 0.62;
   ctx.fillStyle = dark ? "rgba(20,20,17,0.86)" : "rgba(255,255,255,0.94)";
   ctx.textBaseline = "top";
@@ -499,7 +500,7 @@ function adviceOf(nd) {
   if (nd.agg) return { k: "unknown", t: "这里是一堆小文件的聚合，没有单独删除的意义。要清就进到上一层目录整体处理。" };
   if (RISK_KEY[nd.risk] === "safe") return { k: "safe", t: "按路径规则判断属于缓存/临时类，清理风险低。" };
   if (RISK_KEY[nd.risk] === "locked") return { k: "locked", t: "系统保护范围，不建议手动删除。" };
-  return { k: "unknown", t: "没有命中已知规则，需要你自己判断这个文件还要不要。" };
+  return { k: "unknown", t: "规则库没命中这类路径，所以标成「待判断」——不是出错，只是我不认识它。可以自己判断，也可以点右上角「复制摘要」交给 AI 分析，它会给具体理由。" };
 }
 
 function renderDetail() {
@@ -523,7 +524,7 @@ function renderDetail() {
     <div class="kv"><span>体积</span><span>${fmt(nd.size)} · ${pct(nd.size, nd.p >= 0 ? S.nodes[nd.p].size : S.root.size)}</span></div>
     <div class="kv"><span>类型</span><span>${nd.dir ? "目录" : "文件"}${nd.count ? " · " + nd.count.toLocaleString() + " 个文件" : ""}</span></div>
     <div class="kv"><span>修改时间</span><span>${fmtDate(nd.mtime)}</span></div>
-    <div class="kv"><span>建议</span><span class="badge ${adv.k}"><i></i>${RISK_TXT[nd.risk]}</span></div>
+    <div class="kv"><span>建议</span><span class="badge ${adv.k}"><i></i>${RISK_TXT[riskOf(nd)]}</span></div>
     ${ai ? `<div class="ai-block ${ai.verdict || "unknown"}">
       <div class="ai-head"><span class="ai-tag">AI</span>建议：${aiLabel}${conf}</div>
       <div class="ai-reason">${esc(ai.reason)}</div>
@@ -548,7 +549,7 @@ function renderList() {
   if (!f) return;
   ensureLayout(f);
   let kids = (f.children || []).slice();
-  if (S.filter !== "all") kids = kids.filter((c) => RISK_KEY[c.risk] === S.filter);
+  if (S.filter !== "all") kids = kids.filter((c) => RISK_KEY[riskOf(c)] === S.filter);
   kids.sort((a, b) => b.size - a.size);
   $("#listCount").textContent = kids.length + " 项";
   const max = kids.length ? kids[0].size : 1;
@@ -557,7 +558,7 @@ function renderList() {
     const canMark = !DEMO && c.i >= 0 && !c.agg && !c.synth && adv.k !== "locked";
     const on = S.marked.has(c.i);
     return `<div class="row ${on ? "on" : ""}" data-i="${c.i}">
-      <div class="cbar" style="background:#${RISK_RGB[c.risk].map(v => v.toString(16).padStart(2, "0")).join("")}"></div>
+      <div class="cbar" style="background:#${RISK_RGB[riskOf(c)].map(v => v.toString(16).padStart(2, "0")).join("")}"></div>
       <div class="body">
         <div class="nm">${aiFor(c) ? '<span class="ai-dot" title="有 AI 建议"></span>' : ""}${esc(c.name)}</div>
         <div class="sub">${fmt(c.size)} · ${pct(c.size, f.size)}</div>
@@ -756,6 +757,26 @@ async function loadAdvice() {
   } catch (_) { /* 没有建议文件也不影响使用 */ }
 }
 
+const VERDICT_RISK = { safe: 0, caution: 1, locked: 2 };
+
+function buildEffectiveRisk() {
+  const n = S.nodes.length;
+  const eff = new Uint8Array(n);
+  for (let i = 0; i < n; i++) eff[i] = S.nodes[i].risk;
+  if (S.advice && S.advice.size) {
+    for (let i = 0; i < n; i++) {
+      const ai = S.advice.get(normPath(S.nodes[i].path));
+      if (ai && VERDICT_RISK[ai.verdict] !== undefined) eff[i] = VERDICT_RISK[ai.verdict];
+    }
+  }
+  S.effRisk = eff;
+}
+
+function riskOf(nd) {
+  if (!nd) return 3;
+  return (S.effRisk && nd.i >= 0 && S.effRisk[nd.i] !== undefined) ? S.effRisk[nd.i] : nd.risk;
+}
+
 function aiFor(nd) {
   if (!nd || !S.advice || !S.advice.size) return null;
   return S.advice.get(normPath(nd.path)) || null;
@@ -848,6 +869,7 @@ async function loadDrive(key) {
     S.nodes = t.nodes;
     S.root = t.root;
     await Promise.all([hideDeleted(t.nodes, t.root), loadAdvice()]);
+    buildEffectiveRisk();
     $("#loadBar").style.width = "85%";
 
     S.selected = S.root;
@@ -1138,7 +1160,7 @@ function init() {
     let n = 0;
     for (const c of f.children || []) {
       if (c.i < 0 || c.agg || c.synth) continue;
-      if (RISK_KEY[c.risk] !== "safe") continue;
+      if (RISK_KEY[riskOf(c)] !== "safe") continue;
       if (adviceOf(c).k === "locked") continue;
       S.marked.add(c.i); n++;
     }
