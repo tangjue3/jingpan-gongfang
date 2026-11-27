@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""净盘工坊 - 本地服务
+
+只绑定 127.0.0.1，不对外网开放。
+扫描结果只读；删除接口有四道闸：路径校验、系统目录黑名单、确认词、批量上限。
+"""
+
+import json
+import mimetypes
+import os
+import shutil
+import socket
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, unquote, parse_qs
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(BASE, "data")
+WEB = os.path.join(BASE, "web")
+LOG = os.path.join(DATA, "deleted.jsonl")
+ADVICE = os.path.join(DATA, "advice.json")
+
+sys.path.insert(0, os.path.join(BASE, "server"))
+import scanner as scanner_mod  # noqa: E402
+
+IS_WIN = os.name == "nt"
+DELETE_TOKEN = "确认删除"
+MAX_BATCH = 300
+
+# 系统保护区：命中就拒绝，不看前端传了什么
+FORBIDDEN = ([
+    "\\windows\\", "\\program files", "\\system volume information",
+    "\\$recycle.bin", "\\recovery\\", "\\boot\\",
+    "\\programdata\\microsoft\\windows defender",
+] if IS_WIN else [
+    "/system/", "/usr/", "/bin/", "/sbin/", "/etc/", "/private/var/db/",
+    "/library/", "/applications/", "/cores/", "/var/db/", "/snap/", "/boot/",
+])
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024.0
+
+
+def scan_keys():
+    """data/ 下已存在的扫描结果。"""
+    out = []
+    if not os.path.isdir(DATA):
+        return out
+    for fn in sorted(os.listdir(DATA)):
+        if fn.startswith("scan_") and fn.endswith(".json"):
+            out.append(fn[5:-5])
+    return out
+
+
+def load_meta(key):
+    """只读小元数据。没有的话才回退到解析完整文件。"""
+    mp = os.path.join(DATA, "meta_%s.json" % key)
+    if os.path.exists(mp):
+        try:
+            with open(mp, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    d = load_scan(key)
+    if not d:
+        return None
+    m = {k: d.get(k) for k in ("key", "label", "root", "sep", "platform",
+                               "scanned_at", "elapsed", "total_bytes",
+                               "file_count", "dir_count", "denied_count")}
+    m["nodes"] = len(d.get("names", []))
+    return m
+
+
+def load_scan(key):
+    path = os.path.join(DATA, "scan_%s.json" % key)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "JingPan/1.1"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("[web] " + fmt % args + "\n")
+
+    # ---------------------------------------------------------- 工具
+    def _write(self, data):
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass  # 浏览器提前关闭连接，属正常情况
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self._write(body)
+
+    def _text(self, text, code=200, ctype="text/plain; charset=utf-8"):
+        body = text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self._write(body)
+
+    def _file(self, path, ctype=None, cache="no-cache"):
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            return self.send_error(404)
+        ctype = ctype or mimetypes.guess_type(path)[0] or "application/octet-stream"
+        if path.endswith(".js"):
+            ctype = "text/javascript; charset=utf-8"
+        elif path.endswith(".css"):
+            ctype = "text/css; charset=utf-8"
+        elif path.endswith(".html"):
+            ctype = "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        self._write(body)
+
+    # ---------------------------------------------------------- GET
+    def do_GET(self):
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        qs = parse_qs(u.query)
+        try:
+            if path in ("/", "/index.html"):
+                return self._file(os.path.join(WEB, "index.html"))
+            if path.startswith("/static/"):
+                rel = path[len("/static/"):].replace("/", os.sep)
+                full = os.path.normpath(os.path.join(WEB, rel))
+                if not full.startswith(WEB):
+                    return self.send_error(403)
+                return self._file(full)
+            if path == "/api/drives":
+                return self._json(self.api_drives())
+            if path.startswith("/api/scan/"):
+                key = path.rsplit("/", 1)[-1]
+                f = os.path.join(DATA, "scan_%s.json" % key)
+                if not os.path.exists(f):
+                    return self._json({"error": "not found"}, 404)
+                return self._file(f, "application/json; charset=utf-8")
+            if path.startswith("/api/progress/"):
+                key = path.rsplit("/", 1)[-1]
+                return self._file(os.path.join(DATA, "progress_%s.json" % key),
+                                  "application/json; charset=utf-8")
+            if path == "/api/history":
+                return self._json(self.api_history())
+            if path == "/api/tombstones":
+                return self._json({"paths": [r["path"] for r in self.api_history()["items"] if r.get("ok")]})
+            if path == "/api/advice":
+                return self._json(self.api_advice())
+            if path.startswith("/api/summary/"):
+                key = path.rsplit("/", 1)[-1]
+                top = int((qs.get("top") or ["60"])[0])
+                return self._text(self.build_summary(key, top))
+            return self.send_error(404)
+        except Exception:
+            traceback.print_exc()
+            try:
+                self._json({"error": "server"}, 500)
+            except Exception:
+                pass
+
+    # ---------------------------------------------------------- POST
+    def do_POST(self):
+        u = urlparse(self.path)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n) if n else b"{}"
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except Exception:
+            return self._json({"error": "bad request"}, 400)
+
+        if u.path == "/api/delete":
+            return self._json(self.api_delete(body))
+        if u.path == "/api/rescan":
+            return self._json(self.api_rescan(body))
+        return self._json({"error": "not found"}, 404)
+
+    # ---------------------------------------------------------- 业务
+    def api_drives(self):
+        drives = []
+        seen = set()
+        roots = {k: (root, label) for root, k, label in scanner_mod.list_roots()}
+
+        for key in scan_keys():
+            meta = load_meta(key) or {}
+            if key == "DEMO":
+                drives.append({
+                    "key": key, "label": "演示数据", "ready": True, "demo": True,
+                    "scanned_at": meta.get("scanned_at"),
+                    "total_bytes": meta.get("total_bytes"),
+                    "file_count": meta.get("file_count"),
+                    "nodes": len(meta.get("names", [])),
+                    "denied_count": meta.get("denied_count"),
+                })
+                seen.add(key)
+                continue
+            item = {
+                "key": key,
+                "label": meta.get("label") or roots.get(key, ("", key))[1],
+                "root": meta.get("root"),
+                "ready": True,
+                "scanning": os.path.exists(os.path.join(DATA, "progress_%s.json" % key)),
+                "scanned_at": meta.get("scanned_at"),
+                "total_bytes": meta.get("total_bytes"),
+                "file_count": meta.get("file_count"),
+                "dir_count": meta.get("dir_count"),
+                "nodes": len(meta.get("names", [])),
+                "denied_count": meta.get("denied_count"),
+                "elapsed": meta.get("elapsed"),
+            }
+            drive_path = roots.get(key, (meta.get("root"), ""))[0]
+            if drive_path:
+                try:
+                    t, used, free = shutil.disk_usage(drive_path)
+                    item.update({"disk_total": t, "disk_used": used, "disk_free": free})
+                except Exception:
+                    pass
+            drives.append(item)
+            seen.add(key)
+
+        # 还没扫过的真实磁盘也列出来，方便点一下就扫
+        for root, key, label in scanner_mod.list_roots():
+            if key in seen:
+                continue
+            try:
+                t, used, free = shutil.disk_usage(root)
+            except Exception:
+                continue
+            drives.append({"key": key, "label": label, "root": root, "ready": False,
+                           "disk_total": t, "disk_used": used, "disk_free": free})
+        # 排序：已扫描的真实磁盘 → 未扫描的真实磁盘 → 演示数据放最后
+        def order(d):
+            if d.get("demo"):
+                return (2, d["key"])
+            return (0 if d.get("ready") else 1, d["key"])
+        drives.sort(key=order)
+        return {"drives": drives, "platform": sys.platform}
+
+    def api_history(self):
+        out = []
+        if os.path.exists(LOG):
+            with open(LOG, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        try:
+                            out.append(json.loads(line))
+                        except Exception:
+                            pass
+        return {"items": out[-500:]}
+
+    def api_advice(self):
+        if not os.path.exists(ADVICE):
+            return {"items": [], "generator": ""}
+        try:
+            with open(ADVICE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and "items" in data:
+                return data
+            return {"items": data if isinstance(data, list) else [], "generator": ""}
+        except Exception as e:
+            return {"items": [], "error": str(e)}
+
+    def build_summary(self, key, top=60):
+        """给 AI 读的精简摘要。用户在页面点「复制摘要」拿到的就是这段。"""
+        d = load_scan(key)
+        if not d:
+            return "没有 %s 的扫描结果。" % key
+        names, parent, size, risk = d["names"], d["parent"], d["size"], d["risk"]
+        sep = d.get("sep", "\\")
+        total = d["total_bytes"] or 1
+
+        def full(i):
+            parts = []
+            while i >= 0:
+                parts.append(names[i])
+                i = parent[i]
+            parts.reverse()
+            out = parts[0]
+            for p in parts[1:]:
+                out = out + ("" if out.endswith(sep) else sep) + p
+            return out
+
+        rows = [(size[i], i) for i in range(1, len(names)) if risk[i] != risk[parent[i]]]
+        rows.sort(reverse=True)
+        label = {0: "可删", 1: "慎重", 2: "别动", 3: "待判断"}
+
+        lines = ["# 净盘工坊扫描摘要",
+                 "磁盘: %s  总计: %s  文件数: %d  扫描于: %s" % (
+                     d["label"], human(total), d["file_count"], d["scanned_at"]), ""]
+        for sz, i in rows[:top]:
+            lines.append("%-9s %5.1f%%  [%s]  %s" % (
+                human(sz), sz * 100.0 / total, label[risk[i]], full(i)))
+        if len(rows) > top:
+            lines.append("... 另有 %d 项，合计 %s" % (
+                len(rows) - top, human(sum(s for s, _ in rows[top:]))))
+        lines.append("")
+        lines.append("请基于以上清单给出清理建议，输出 JSON 数组，每项含 "
+                     "path / verdict(safe|caution|locked) / reason / confidence(0-1)，"
+                     "写入 data/advice.json 后页面会自动读取。")
+        return "\n".join(lines)
+
+    # ---- 删除（四道闸）
+    def api_delete(self, body):
+        token = (body.get("confirm") or "").strip()
+        paths = body.get("paths") or []
+        if token != DELETE_TOKEN:
+            return {"ok": False, "error": "确认词不正确，未执行任何删除"}
+        if not isinstance(paths, list) or not paths:
+            return {"ok": False, "error": "没有选中任何项目"}
+        if len(paths) > MAX_BATCH:
+            return {"ok": False, "error": "单次最多处理 %d 项，请分批执行" % MAX_BATCH}
+        results = [self._delete_one(p) for p in paths]
+        ok = sum(1 for r in results if r["ok"])
+        freed = sum(r.get("size", 0) for r in results if r["ok"])
+        return {"ok": True, "deleted": ok, "failed": len(results) - ok,
+                "freed": freed, "results": results}
+
+    def _delete_one(self, raw):
+        rec = {"path": raw, "ok": False, "size": 0, "error": ""}
+        try:
+            if not isinstance(raw, str) or len(raw) < 2:
+                raise ValueError("路径非法")
+            path = os.path.normpath(raw)
+
+            # 必须在某个已扫描的根之下
+            roots = [r for r, _, _ in scanner_mod.list_roots()]
+            target = os.path.abspath(path).lower()
+            if not any(target.startswith(os.path.abspath(r).lower()) for r in roots):
+                raise ValueError("超出可清理范围")
+            if target in [os.path.abspath(r).lower() for r in roots]:
+                raise ValueError("拒绝删除磁盘根目录")
+            if target.startswith(os.path.abspath(BASE).lower()):
+                raise ValueError("这是净盘工坊自己所在的目录，不删")
+
+            low = path.lower().replace("/", "\\") if IS_WIN else path.lower() + "/"
+            for bad in FORBIDDEN:
+                if bad in low:
+                    raise ValueError("系统保护区，禁止删除：%s" % bad.strip("\\/"))
+
+            size = 0
+            if os.path.isfile(path):
+                size = os.path.getsize(path)
+            elif os.path.isdir(path):
+                for root, _dirs, files in os.walk(path):
+                    for fn in files:
+                        try:
+                            size += os.path.getsize(os.path.join(root, fn))
+                        except OSError:
+                            pass
+
+            if os.path.isfile(path) or os.path.islink(path):
+                os.remove(path)
+            elif os.path.isdir(path):
+                shutil.rmtree(path, onexc=lambda f, p, e: None)
+            else:
+                raise ValueError("路径不存在")
+
+            if os.path.exists(path):
+                raise ValueError("部分内容无法删除（可能被占用或无权限）")
+            rec.update({"ok": True, "size": size})
+        except Exception as e:
+            rec["error"] = str(e)
+        try:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), **rec},
+                                   ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        return rec
+
+    # ---- 后台重扫（只读）
+    def api_rescan(self, body):
+        key = str(body.get("key") or "").strip()
+        if not key or key == "DEMO":
+            return {"ok": False, "error": "无效的磁盘"}
+        found = scanner_mod.find_root(key)
+        if not found:
+            return {"ok": False, "error": "找不到这个磁盘"}
+        try:
+            import subprocess
+            subprocess.Popen(
+                [sys.executable, os.path.join(BASE, "server", "scanner.py"), found[0]],
+                cwd=BASE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return {"ok": True, "key": found[1]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+
+def free_port(start=8765):
+    for p in range(start, start + 40):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    return start
+
+
+def main():
+    os.makedirs(DATA, exist_ok=True)
+    port = free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = "http://127.0.0.1:%d/" % port
+    print("净盘工坊已启动: %s" % url, flush=True)
+    print("按 Ctrl+C 停止", flush=True)
+    threading.Timer(1.0, lambda: None if os.environ.get("JP_NO_BROWSER") else webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")
+
+
+if __name__ == "__main__":
+    main()

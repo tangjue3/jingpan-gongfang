@@ -1,0 +1,25 @@
+# 扫描结果、删除审计、AI 建议都属于本机个人数据，不要入库
+data/*
+!data/advice.sample.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器
+.vscode/
+.idea/
+
+# 本地临时
+*.log
+
+# 工作区内部数据（含本机记忆，不属于项目）
+.workbuddy/

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>净盘工坊</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232c6e4f'/%3E%3Crect x='9' y='13' width='7' height='7' rx='1.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="mark"></span>净盘工坊</div>
+    <nav class="drives" id="drives"></nav>
+    <div class="spacer"></div>
+    <div class="meter" id="meter"></div>
+    <button class="ghost-btn" id="btnCopy" title="复制精简摘要，粘贴给任意 AI 获取建议">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      复制摘要
+    </button>
+    <button class="ghost-btn" id="btnRescan">重新扫描</button>
+  </header>
+
+  <div class="main">
+    <section class="stage" id="stage">
+      <div class="stage-top">
+        <div class="crumbs" id="crumbs"></div>
+        <div class="search">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="search" type="text" placeholder="搜索路径（按 / 聚焦）" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="zoombadge" id="zoombadge">100%</div>
+      </div>
+
+      <div class="canvas-box" id="canvasBox">
+      <canvas id="tree"></canvas>
+
+      <div class="legend">
+        <span><i style="background:#3d8a58"></i>可删</span>
+        <span><i style="background:#c8811f"></i>慎重</span>
+        <span><i style="background:#8b8b85"></i>别动</span>
+        <span><i style="background:#4a7ba6"></i>待判断</span>
+      </div>
+      <div class="hint">滚轮缩放 · 拖拽平移 · 双击钻入 · Esc 复位</div>
+      <div class="tip" id="tip"></div>
+
+      </div>
+
+      <div class="loading" id="loading">
+        <div class="box">
+          <div class="spin"></div>
+          <h4 id="loadTitle">读取扫描结果</h4>
+          <p id="loadText">正在加载磁盘结构…</p>
+          <div class="pbar"><i id="loadBar"></i></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="side-block" id="detailBlock">
+        <div class="side-label">当前选中</div>
+        <div id="detail"><div class="detail-empty">在左侧矩形图上点一下任意一块，这里会显示它的完整路径、体积和建议。</div></div>
+      </div>
+
+      <div class="side-block">
+        <div class="side-label">按建议筛选</div>
+        <div class="chips" id="chips">
+          <button class="chip on" data-f="all">全部</button>
+          <button class="chip" data-f="safe">可删</button>
+          <button class="chip" data-f="caution">慎重</button>
+          <button class="chip" data-f="locked">别动</button>
+        </div>
+      </div>
+
+      <div class="side-block" style="border-bottom:none;padding-bottom:8px">
+        <div class="list-head">
+          <div class="side-label" style="margin:0">本层最大项</div>
+          <div class="n" id="listCount"></div>
+        </div>
+      </div>
+      <div class="list" id="list"></div>
+    </aside>
+  </div>
+
+  <footer class="actionbar">
+    <div class="selinfo" id="selinfo">已标记 <b>0</b> 项 · 可释放 <b>0 B</b></div>
+    <div class="spacer"></div>
+    <button class="btn quiet" id="btnAuto">标记本层可删项</button>
+    <button class="btn quiet" id="btnClear">清空</button>
+    <button class="btn primary" id="btnDelete" disabled>执行删除</button>
+  </footer>
+</div>
+
+<div class="modal-mask" id="modal">
+  <div class="modal">
+    <div class="modal-h">
+      <h3>确认永久删除</h3>
+      <p id="modalSummary"></p>
+    </div>
+    <div class="modal-b" id="modalList"></div>
+    <div class="modal-f">
+      <div class="warn">这一步不做回收站。删除后无法撤销，系统文件、程序文件不会被放行。</div>
+      <input id="modalInput" placeholder="输入「确认删除」以继续" autocomplete="off">
+      <div class="btns">
+        <button class="btn quiet" id="modalCancel">取消</button>
+        <button class="btn primary" id="modalOk" disabled>确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

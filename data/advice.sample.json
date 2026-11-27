@@ -1,0 +1,30 @@
+{
+  "generator": "WorkBuddy",
+  "generated_at": "2026-11-27 17:40:00",
+  "items": [
+    {
+      "path": "C:\\Users\\demo\\AppData\\Local\\Temp",
+      "verdict": "safe",
+      "reason": "临时目录，正在运行的进程可能占住一部分，能删的都是垃圾。建议直接清空，重启后会自动重建。",
+      "confidence": 0.95
+    },
+    {
+      "path": "C:\\Users\\demo\\Downloads\\dataset-images.tar.gz",
+      "verdict": "caution",
+      "reason": "8.6 GB 的数据集压缩包，解压后的原始数据应该还在 projects/ml-notebooks/data 里。确认过就可以删，重新下载成本较高。",
+      "confidence": 0.72
+    },
+    {
+      "path": "C:\\Users\\demo\\projects\\old-experiment",
+      "verdict": "caution",
+      "reason": "12.3 GB，其中 checkpoints 占 9.6 GB。这个实验目录两个月没动过，但里面有训练权重，删之前确认是否还要复现结果。",
+      "confidence": 0.66
+    },
+    {
+      "path": "C:\\Users\\demo\\projects\\web-shop\\node_modules",
+      "verdict": "safe",
+      "reason": "1.8 GB 的 Node 依赖，package.json 还在，npm install 随时能装回来。",
+      "confidence": 0.98
+    }
+  ]
+}
