@@ -428,13 +428,21 @@ def free_port(start=8765):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="净盘工坊本地服务")
+    ap.add_argument("--port", type=int, default=0, help="指定端口，默认自动选择")
+    ap.add_argument("--no-browser", action="store_true", help="不自动打开浏览器（给自动化/AI 用）")
+    a = ap.parse_args()
+
     os.makedirs(DATA, exist_ok=True)
-    port = free_port()
+    port = a.port or free_port()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = "http://127.0.0.1:%d/" % port
     print("净盘工坊已启动: %s" % url, flush=True)
     print("按 Ctrl+C 停止", flush=True)
-    threading.Timer(1.0, lambda: None if os.environ.get("JP_NO_BROWSER") else webbrowser.open(url)).start()
+
+    quiet = a.no_browser or os.environ.get("JP_NO_BROWSER")
+    threading.Timer(1.0, lambda: None if quiet else webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
