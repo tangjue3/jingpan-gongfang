@@ -9,10 +9,10 @@
   --accent: #2c6e4f;
   --accent-soft: #eaf3ed;
   --danger: #c0392b;
-  --safe: #3d8a58;
-  --caution: #c8811f;
-  --locked: #8b8b85;
-  --unknown: #4a7ba6;
+  --safe: #4e9e6a;
+  --caution: #d2a14a;
+  --locked: #969ea8;
+  --unknown: #d8d1c2;
   --radius: 10px;
   --font: "Inter", -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
 }
@@ -196,7 +196,7 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
 .badge.caution i { background: var(--caution); }
 .badge.locked { background: #f0f0ec; color: #6a6a63; }
 .badge.locked i { background: var(--locked); }
-.badge.unknown { background: #ecf2f7; color: #3d6584; }
+.badge.unknown { background: #f4f2ec; color: #6b665c; }
 .badge.unknown i { background: var(--unknown); }
 
 .advice { margin-top: 10px; font-size: 12px; line-height: 1.7; color: var(--ink-2); background: #f8f8f5; padding: 9px 11px; border-radius: 8px; border-left: 2.5px solid var(--line-strong); }

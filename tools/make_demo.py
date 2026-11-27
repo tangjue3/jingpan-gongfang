@@ -24,9 +24,28 @@ SAFE, CAUTION, LOCKED, UNKNOWN = 0, 1, 2, 3
 # 结构：[名称, 大小(可省略), 风险, 是否折叠, 子项]
 # 省略大小的目录会由子项累加得出。
 TREE = [
-    ["Windows", 28.4 * GB, LOCKED, True, []],
-    ["Program Files", 21.6 * GB, LOCKED, True, []],
-    ["Program Files (x86)", 9.2 * GB, LOCKED, True, []],
+    ["Windows", None, LOCKED, False, [
+        ["System32", 11.4 * GB, LOCKED, True, []],
+        ["WinSxS", 9.6 * GB, LOCKED, True, []],
+        ["SysWOW64", 3.1 * GB, LOCKED, True, []],
+        ["assembly", 2.4 * GB, LOCKED, True, []],
+        ["Installer", 1.9 * GB, LOCKED, True, []],
+    ]],
+    ["Program Files", None, LOCKED, False, [
+        ["Microsoft Office", 6.2 * GB, LOCKED, True, []],
+        ["NVIDIA Corporation", 4.1 * GB, LOCKED, True, []],
+        ["Docker", 3.4 * GB, LOCKED, True, []],
+        ["common files", 2.8 * GB, LOCKED, True, []],
+        ["Git", 1.2 * GB, LOCKED, True, []],
+        ["Microsoft VS Code", 1.1 * GB, LOCKED, True, []],
+        ["Python311", 0.9 * GB, LOCKED, True, []],
+        ["7-Zip", 0.05 * GB, LOCKED, True, []],
+    ]],
+    ["Program Files (x86)", None, LOCKED, False, [
+        ["Steam", 4.2 * GB, LOCKED, True, []],
+        ["Microsoft", 3.1 * GB, LOCKED, True, []],
+        ["Adobe", 1.9 * GB, LOCKED, True, []],
+    ]],
     ["ProgramData", 6.4 * GB, UNKNOWN, False, [
         ["Microsoft", 3.1 * GB, UNKNOWN, True, []],
         ["NVIDIA Corporation", 2.2 * GB, UNKNOWN, False, [

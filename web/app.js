@@ -12,8 +12,8 @@ let DEMO = false;     // 演示数据：禁止删除
 const RISK_RGB = [
   [78, 158, 106],   // 0 可删     绿，要跳出来
   [210, 161, 74],   // 1 慎重     琥珀
-  [168, 174, 180],  // 2 别动     冷灰，成块后退
-  [206, 200, 188],  // 3 待判断   暖米灰，最安静
+  [150, 158, 168],  // 2 别动     冷蓝灰，成块后退
+  [216, 209, 194],  // 3 待判断   暖米灰，最安静
 ];
 const RISK_KEY = ["safe", "caution", "locked", "unknown"];
 const RISK_TXT = ["可删", "慎重", "别动", "待判断"];
@@ -202,6 +202,13 @@ function relayoutAll() {
   S.root.rect = { x: 0, y: 0, w: S.W, h: S.H };
   S.root.laid = false;
   ensureLayout(S.root);
+}
+
+function renderLegend() {
+  const box = $("#legend");
+  if (!box) return;
+  box.innerHTML = RISK_TXT.map((t, i) =>
+    `<span><i style="background:rgb(${RISK_RGB[i].join(",")})"></i>${t}</span>`).join("");
 }
 
 /* ------------------------------------------------------------------ 绘制 */
@@ -505,6 +512,8 @@ function renderDetail() {
   const ai = aiFor(nd);
   const canMark = !DEMO && nd.i >= 0 && !nd.agg && !nd.synth && adv.k !== "locked";
   const marked = S.marked.has(nd.i);
+  const AI_LABEL = { safe: "可删", caution: "慎重", locked: "别动" };
+  const aiLabel = ai ? (AI_LABEL[ai.verdict] || "待判断") : "";
   const conf = ai && typeof ai.confidence === "number"
     ? `<span class="conf">置信 ${Math.round(ai.confidence * 100)}%</span>` : "";
   box.innerHTML = `
@@ -515,7 +524,7 @@ function renderDetail() {
     <div class="kv"><span>修改时间</span><span>${fmtDate(nd.mtime)}</span></div>
     <div class="kv"><span>建议</span><span class="badge ${adv.k}"><i></i>${RISK_TXT[nd.risk]}</span></div>
     ${ai ? `<div class="ai-block ${ai.verdict || "unknown"}">
-      <div class="ai-head"><span class="ai-tag">AI</span>${esc(ai.verdictText || "")}${conf}</div>
+      <div class="ai-head"><span class="ai-tag">AI</span>建议：${aiLabel}${conf}</div>
       <div class="ai-reason">${esc(ai.reason)}</div>
     </div>` : `<div class="advice ${adv.k}">${esc(adv.t)}</div>`}
     <div class="switch-row">
@@ -1156,6 +1165,7 @@ function init() {
   if (copyBtn) copyBtn.addEventListener("click", copySummary);
   bindSearch();
 
+  renderLegend();
   S.zoomTo = zoomToFit;
   S.findNode = (name) => S.nodes.filter((n) => n.name === name).sort((a, b) => b.size - a.size)[0];
   S.toast = toast;
