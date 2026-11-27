@@ -1,0 +1,9 @@
+#!/bin/sh
+# 提交前自检：拦住本机数据和个人信息
+# 启用方式（克隆后执行一次）：git config core.hooksPath .githooks
+
+python tools/check_public.py || {
+    echo ""
+    echo "提交已取消。修好上面的问题再试。"
+    exit 1
+}

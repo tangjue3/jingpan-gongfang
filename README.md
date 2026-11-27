@@ -378,7 +378,28 @@ python tools/test_rules.py     # 路径分级规则（27 条）
 python tools/test_delete.py    # 删除接口的四道闸门（会自建临时目录）
 ```
 
-`tools/` 下还有两个自用脚本：`make_demo.py` 生成演示数据，`shot.js` 是无依赖的 CDP 截图工具（文档里的图就是它出的）。
+`tools/` 下还有几个自用脚本：`make_demo.py` 生成演示数据，`shot.js` 是无依赖的 CDP 截图工具（文档里的图就是它出的）。
+
+### 本地数据不会进仓库
+
+这条边界是硬的：**扫描结果、删除记录、AI 建议都属于你本机的东西，不属于代码**。
+
+`data/` 目录整个被忽略，只有 `data/advice.sample.json` 这个格式示例会被跟踪。`.workbuddy/`、`__pycache__/` 同理。
+
+克隆后建议启用提交前自检，防止手滑把本机数据推上去：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+它会拦住这几类东西：`data/` 下的本机数据、真实账户路径（`C:\Users\<你的名字>`）、超过 3 MB 的文件、以及你自己列在 `.private-words` 里的关键词。也可以手动跑：
+
+```bash
+python tools/check_public.py        # 检查暂存区
+python tools/check_public.py --all  # 检查全部已跟踪文件
+```
+
+`.private-words` 每行写一个词，文件本身已被忽略，你的黑名单不会跟着仓库公开。
 
 ---
 

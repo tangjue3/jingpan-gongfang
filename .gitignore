@@ -23,3 +23,4 @@ desktop.ini
 
 # 工作区内部数据（含本机记忆，不属于项目）
 .workbuddy/
+.private-words
