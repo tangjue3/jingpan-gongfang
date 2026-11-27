@@ -98,7 +98,11 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("[web] " + fmt % args + "\n")
 
     # ---------------------------------------------------------- 工具
+    _head_only = False
+
     def _write(self, data):
+        if self._head_only:
+            return
         try:
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
@@ -122,12 +126,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self._write(body)
 
-    def _file(self, path, ctype=None, cache="no-cache"):
+    def _file(self, path, ctype=None, cache=None):
+        """本地工具，一律禁缓存。否则改完前端，用户刷新看到的还是旧 JS。"""
         try:
+            st = os.stat(path)
             with open(path, "rb") as f:
                 body = f.read()
         except OSError:
             return self.send_error(404)
+
         ctype = ctype or mimetypes.guess_type(path)[0] or "application/octet-stream"
         if path.endswith(".js"):
             ctype = "text/javascript; charset=utf-8"
@@ -135,12 +142,31 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "text/css; charset=utf-8"
         elif path.endswith(".html"):
             ctype = "text/html; charset=utf-8"
+
+        etag = '"%x-%x"' % (int(st.st_mtime), len(body))
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache or "no-store")
+            self.end_headers()
+            return
+
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
+        self.send_header("Cache-Control", cache or "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        self.send_header("ETag", etag)
         self.end_headers()
         self._write(body)
+
+    def do_HEAD(self):
+        self._head_only = True
+        try:
+            self.do_GET()
+        finally:
+            self._head_only = False
 
     # ---------------------------------------------------------- GET
     def do_GET(self):

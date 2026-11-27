@@ -50,6 +50,10 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
 }
 
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14.5px; letter-spacing: .2px; }
+.brand .ver {
+  font-size: 10px; font-weight: 500; color: var(--ink-3);
+  background: #f0f0ec; padding: 1.5px 5px; border-radius: 4px; letter-spacing: 0;
+}
 
 .mark {
   width: 22px; height: 22px; border-radius: 6px;

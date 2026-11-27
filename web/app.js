@@ -4,6 +4,7 @@
  */
 
 const $ = (s) => document.querySelector(s);
+console.log("%c净盘工坊 v1.2%c 配色修复版", "background:#2c6e4f;color:#fff;padding:2px 6px;border-radius:3px", "color:#888");
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 let FF = 'system-ui, sans-serif';
 let SEP = "\\";      // 路径分隔符，由扫描结果决定
