@@ -18,7 +18,7 @@
 
 ## 一句话用法
 
-把下面这段发给你的 AI——豆包、WorkBuddy、元宝、Claude Code、Cursor、Codex，有执行能力的都行：
+**如果你有能操作电脑的 AI**（WorkBuddy、Claude Code、Cursor、Codex、Cline 这类），把下面这段发给它：
 
 ```text
 读一下这个仓库：https://github.com/<你的用户名>/jingpan-gongfang
@@ -26,11 +26,16 @@
 我逐条确认之前，什么都不要删。
 ```
 
-它会自己 clone、自己跑扫描、自己出建议，然后把一张可交互的地图交给你审。
+它会自己 clone、自己跑扫描、自己写建议，然后把一张可交互的地图交给你审。
+
+**如果你只有普通的对话 AI**（豆包、元宝、ChatGPT 网页版、Kimi），顺序反过来：先在自己电脑上把这个工具跑起来（见下面 30 秒开始），点右上角「复制摘要」，把摘要贴给它，它回你一份建议清单，你存进 `data/advice.json` 刷新页面就能看到。
+
+> 为什么必须分两种：对话 AI 读得懂仓库，但它跑不了你电脑上的命令，也碰不到你的硬盘。**扫描这一步骤只能在本机完成**，这是这个工具只在本地跑的原因，也是它不上传任何数据的原因。
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="总览" width="100%">
 </p>
+
 
 ---
 
@@ -75,11 +80,11 @@ python server/app.py
 
 ---
 
-# 给 AI 的说明书
+## 给 AI 的说明书
 
 > 本节是给 AI agent 读的。同名内容也放在 [`AGENTS.md`](AGENTS.md) 和 [`CLAUDE.md`](CLAUDE.md) 里，工具会自动加载。
 
-## 你有两种工作模式
+### 你先判断自己属于哪种模式
 
 **先判断自己属于哪种**，不要把两种混着做：
 
@@ -92,9 +97,9 @@ python server/app.py
 
 ---
 
-## 模式 A：能执行命令
+### 模式 A：能执行命令
 
-### 步骤 1 · 环境检查
+#### 步骤 1 · 环境检查
 
 ```bash
 python --version      # 需要 3.9 或更高；macOS/Linux 可能是 python3
@@ -103,7 +108,7 @@ python --version      # 需要 3.9 或更高；macOS/Linux 可能是 python3
 - 没有 Python → 告诉用户去 python.org 装 3.9+，**不要尝试其他方案，停下来等用户**。
 - 有 Python → 继续。
 
-### 步骤 2 · 获取并启动
+#### 步骤 2 · 获取并启动
 
 ```bash
 git clone https://github.com/<你的用户名>/jingpan-gongfang.git
@@ -117,7 +122,7 @@ python server/app.py --no-browser --port 8765
 
 **验收标准**：`curl http://127.0.0.1:8765/api/drives` 返回 JSON，说明服务活着。
 
-### 步骤 3 · 只读扫描
+#### 步骤 3 · 只读扫描
 
 ```bash
 python server/scanner.py --list      # 先看有哪些磁盘，拿到 KEY
@@ -132,7 +137,7 @@ KEY 就是盘符（`C`）或 `ROOT` / `V_xxx`。一个盘一份数据，**不要
 
 **验收标准**：`data/scan_<KEY>.json` 和 `data/meta_<KEY>.json` 出现。
 
-### 步骤 4 · 读摘要
+#### 步骤 4 · 读摘要
 
 **不要读 `scan_*.json`**——那是十几兆的扁平数组，只会浪费你的上下文。用这个：
 
@@ -144,7 +149,7 @@ python server/scanner.py --report C --top 60
 
 **验收标准**：你能看到最大的 30–60 项及其绝对路径。
 
-### 步骤 5 · 生成建议
+#### 步骤 5 · 生成建议
 
 基于步骤 4 的清单，写 `data/advice.json`：
 
@@ -178,7 +183,7 @@ python server/scanner.py --report C --top 60
 
 **不要说「建议清理」这种废话。** 用户要的是「这是什么、删了会失去什么」。
 
-### 步骤 6 · 把决策权交回给人
+#### 步骤 6 · 把决策权交回给人
 
 写完后告诉用户：
 
@@ -196,7 +201,7 @@ python server/scanner.py --report C --top 60
 
 **然后停下，等用户操作。** 不要替他勾选，不要替他点确认。
 
-### 步骤 7 · 只有当用户明确要求时才代劳删除
+#### 步骤 7 · 只有当用户明确要求时才代劳删除
 
 如果用户说「你帮我删掉刚才那几项」，并且**逐条列出了路径**，你才可以调用接口。调用前必须：
 
@@ -214,7 +219,7 @@ curl -X POST http://127.0.0.1:8765/api/delete \
 
 ---
 
-## 模式 B：只能对话
+### 模式 B：只能对话
 
 你没法执行命令，走这条：
 
@@ -236,7 +241,7 @@ curl -X POST http://127.0.0.1:8765/api/delete \
 
 ---
 
-## 硬约束（两种模式都适用）
+### 硬约束（两种模式都适用）
 
 违反其中任何一条，这个工具就失去意义了。
 
