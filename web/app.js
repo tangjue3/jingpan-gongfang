@@ -695,6 +695,7 @@ async function doDelete() {
     console.error("界面状态更新失败，建议刷新页面", e);
   }
   closeModal();
+  refreshDrives();
   const bits = [];
   if (data.deleted) bits.push(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}`);
   if (data.already) bits.push(`${data.already} 项此前已不存在`);
@@ -728,10 +729,11 @@ function applyDeleted(list, results) {
     S.marked.delete(id);
     if (S.selected === nd) S.selected = null;
   }
-  touched.forEach((nd) => invalidate(nd));
+  // 删掉一个节点会让祖先的体积变化，整条路径上的兄弟节点都要重新分配面积。
+  // 只失效「被删节点的父目录」是不够的：它们的兄弟分支会保留旧的绝对坐标，
+  // 画出来就是错位的、看着像没删。这里干脆整棵树失效，靠惰性布局只重算可见层级。
   S.root.rect = { x: 0, y: 0, w: S.W, h: S.H };
-  S.root.laid = false;
-  for (const c of S.root.children) if (!c.rect) c.rect = null;
+  invalidate(S.root);
   ensureLayout(S.root);
   updateFooter();
   renderDetail();
@@ -937,6 +939,14 @@ async function startScan(key, label) {
       setTimeout(loadDrives, 700);
     }
   }, 1500);
+}
+
+// 只刷新磁盘容量与标签，不重载整棵树
+async function refreshDrives() {
+  try {
+    const d = await (await fetch("/api/drives")).json();
+    if (d && d.drives) { S.drives = d.drives; renderTabs(); }
+  } catch (_) { /* 失败无所谓，下次操作会再刷 */ }
 }
 
 async function copySummary() {
