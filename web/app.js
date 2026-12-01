@@ -700,7 +700,14 @@ async function doDelete() {
   if (data.deleted) bits.push(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}`);
   if (data.already) bits.push(`${data.already} 项此前已不存在`);
   if (data.failed) bits.push(`${data.failed} 项失败`);
+
+  // 文件没了但空间没回来 —— 多半是被移进了回收站（或被安全软件接管）
+  const warned = data.freed > 200 * 1024 * 1024 &&
+                 (data.free_delta || 0) < data.freed * 0.5;
   toast(bits.join("，") || "没有需要处理的项目");
+  if (warned) {
+    setTimeout(() => toast("注意：文件已移出原位，但磁盘空间没有释放，多半是进了回收站，清空回收站才能真正腾出空间"), 2600);
+  }
 }
 
 function invalidate(nd) {

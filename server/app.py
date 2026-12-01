@@ -363,12 +363,30 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": False, "error": "没有选中任何项目"}
         if len(paths) > MAX_BATCH:
             return {"ok": False, "error": "单次最多处理 %d 项，请分批执行" % MAX_BATCH}
+        # 删除前后各测一次剩余空间。有些环境（或被安全软件接管）会把"删除"
+        # 变成"移入回收站"，文件不见了但空间不释放，这里要能识别出来。
+        before = {}
+        for p in paths:
+            try:
+                d = os.path.splitdrive(os.path.abspath(p))[0] or os.sep
+                before[d] = shutil.disk_usage(d).free
+            except Exception:
+                pass
+
         results = [self._delete_one(p) for p in paths]
+
+        free_delta = 0
+        for d, f0 in before.items():
+            try:
+                free_delta += shutil.disk_usage(d).free - f0
+            except Exception:
+                pass
         ok = sum(1 for r in results if r["ok"])
         already = sum(1 for r in results if r.get("already"))
         freed = sum(r.get("size", 0) for r in results if r["ok"])
         return {"ok": True, "deleted": ok - already, "already": already,
-                "failed": len(results) - ok, "freed": freed, "results": results}
+                "failed": len(results) - ok, "freed": freed,
+                "free_delta": free_delta, "results": results}
 
     def _delete_one(self, raw):
         rec = {"path": raw, "ok": False, "size": 0, "error": ""}
