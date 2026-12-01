@@ -127,7 +127,14 @@ curl -X POST http://127.0.0.1:8765/api/delete \
   -d '{"confirm":"确认删除","paths":["D:\\work\\old\\checkpoints"]}'
 ```
 
-`confirm` 必须恰好是「确认删除」四个字，否则后端直接拒绝。返回 `{"ok":true,"deleted":1,"freed":10307921510}`。
+`confirm` 必须恰好是「确认删除」四个字，否则后端直接拒绝。返回：
+
+```json
+{"ok": true, "deleted": 1, "already": 0, "failed": 0, "freed": 10307921510}
+```
+
+`already` 表示「目标本来就不存在」——这种也算完成，不是失败。重复提交同一份清单、
+或者文件在别处已经被删掉时会出现，不必重试。
 
 ---
 

@@ -365,9 +365,10 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": False, "error": "单次最多处理 %d 项，请分批执行" % MAX_BATCH}
         results = [self._delete_one(p) for p in paths]
         ok = sum(1 for r in results if r["ok"])
+        already = sum(1 for r in results if r.get("already"))
         freed = sum(r.get("size", 0) for r in results if r["ok"])
-        return {"ok": True, "deleted": ok, "failed": len(results) - ok,
-                "freed": freed, "results": results}
+        return {"ok": True, "deleted": ok - already, "already": already,
+                "failed": len(results) - ok, "freed": freed, "results": results}
 
     def _delete_one(self, raw):
         rec = {"path": raw, "ok": False, "size": 0, "error": ""}
@@ -406,6 +407,11 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(path)
             elif os.path.isdir(path):
                 shutil.rmtree(path, onexc=lambda f, p, e: None)
+            elif not os.path.exists(path):
+                # 目标已经不存在了：期望的结果已经达成，算完成而不是失败。
+                # 常见于重复提交同一个清单，或文件在别处已被删除。
+                rec.update({"ok": True, "size": 0, "already": True, "note": "此前已不存在"})
+                return self._log_delete(rec)
             else:
                 raise ValueError("路径不存在")
 
@@ -414,6 +420,10 @@ class Handler(BaseHTTPRequestHandler):
             rec.update({"ok": True, "size": size})
         except Exception as e:
             rec["error"] = str(e)
+        return self._log_delete(rec)
+
+    @staticmethod
+    def _log_delete(rec):
         try:
             with open(LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), **rec},

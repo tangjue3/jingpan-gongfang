@@ -42,9 +42,11 @@ def main():
     ok = (not r["results"][0]["ok"])
     checks.append(("磁盘根被拒绝", ok))
 
+    # 目标本来就不存在时，期望结果已经达成，应算完成而不是失败
+    # （重复提交同一份清单、或文件在别处已被删，都会走到这里）
     r = post({"confirm": "确认删除", "paths": [r"D:\不存在的目录xyz"]})
-    ok = (not r["results"][0]["ok"])
-    checks.append(("不存在的路径被拒绝", ok))
+    item = r["results"][0]
+    checks.append(("已不存在的路径按完成处理", item["ok"] and item.get("already")))
 
     r = post({"confirm": "确认删除", "paths": [TEST]})
     ok = r["ok"] and r["deleted"] == 1 and (not os.path.exists(TEST)) and r["freed"] >= 250000

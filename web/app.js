@@ -695,8 +695,11 @@ async function doDelete() {
     console.error("界面状态更新失败，建议刷新页面", e);
   }
   closeModal();
-  toast(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}` +
-        (data.failed ? `，${data.failed} 项失败` : ""));
+  const bits = [];
+  if (data.deleted) bits.push(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}`);
+  if (data.already) bits.push(`${data.already} 项此前已不存在`);
+  if (data.failed) bits.push(`${data.failed} 项失败`);
+  toast(bits.join("，") || "没有需要处理的项目");
 }
 
 function invalidate(nd) {
