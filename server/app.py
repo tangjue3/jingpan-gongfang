@@ -90,27 +90,6 @@ def _is_reparse(p):
         return False
 
 
-def measure(p):
-    """统计体积。junction / 软链不计入，避免把别处的数据算进来。"""
-    real = _long(p)
-    try:
-        st = os.lstat(real)
-    except OSError:
-        return 0
-    if not stat.S_ISDIR(st.st_mode):
-        return st.st_size
-    if _is_reparse(p):
-        return 0
-    total = 0
-    try:
-        with os.scandir(real) as it:
-            for e in it:
-                total += measure(e.path)
-    except OSError:
-        pass
-    return total
-
-
 def _raw_unlink(p):
     """直接调 Win32 DeleteFileW。
 
@@ -126,6 +105,13 @@ def _raw_unlink(p):
     if _k32e.DeleteFileW(ctypes.c_wchar_p(real)):
         return
     err = ctypes.get_last_error()
+    # 只有真的被属性挡住时才去清属性，别每个文件都多一次系统调用
+    if err in (5, 19):
+        _clear_attrs(real)
+        ctypes.set_last_error(0)
+        if _k32e.DeleteFileW(ctypes.c_wchar_p(real)):
+            return
+        err = ctypes.get_last_error()
     raise OSError(0, "DeleteFileW 失败", p, err)
 
 
@@ -141,12 +127,17 @@ def _raw_rmdir(p):
     raise OSError(0, "RemoveDirectoryW 失败", p, err)
 
 
-def _remove_once(p):
+def _remove_once(p, counter, on_progress=None):
+    """递归删除。counter 是 [文件数, 字节数]，一路累加，省掉单独统计的一整趟遍历。"""
     real = _long(p)
     st = os.lstat(real)
     if not stat.S_ISDIR(st.st_mode):
-        _clear_attrs(real)
+        size = st.st_size
         _raw_unlink(p)
+        counter[0] += 1
+        counter[1] += size
+        if on_progress and counter[0] % 300 == 0:
+            on_progress(counter[0], counter[1])
         return
     if _is_reparse(p):
         # junction 用 rmdir 只摘链接，不会跟进目标；目录软链用 unlink
@@ -158,26 +149,29 @@ def _remove_once(p):
     with os.scandir(real) as it:
         kids = [e.path for e in it]
     for k in kids:
-        _remove_once(k)
+        _remove_once(k, counter, on_progress)
     _clear_attrs(real)
     _raw_rmdir(p)
 
 
-def force_delete(p, tries=3):
+def force_delete(p, tries=3, on_progress=None):
+    """删除并返回 (文件数, 字节数)。on_progress(files, bytes) 用于回传进度。"""
     last = None
     for i in range(tries):
         try:
             if not os.path.lexists(p):
-                return
-            _remove_once(p)
-            return
+                return 0, 0
+            counter = [0, 0]
+            _remove_once(p, counter, on_progress)
+            return counter[0], counter[1]
         except FileNotFoundError:
-            return
+            return 0, 0
         except OSError as e:
             last = e
             time.sleep(0.15 * (i + 1))
     if last:
         raise last
+    return 0, 0
 
 
 def friendly_error(e):
@@ -594,7 +588,10 @@ class Handler(BaseHTTPRequestHandler):
 
         results = []
         for i, p in enumerate(paths):
-            r = self._delete_one(p)
+            def prog(files, size, idx=i):
+                emit({"type": "progress", "i": idx, "files": files, "bytes": size})
+
+            r = self._delete_one(p, on_progress=prog)
             results.append(r)
             if not emit({"type": "item", "i": i, "total": len(paths), **r}):
                 return                       # 页面关掉了，剩下的不再继续
@@ -614,8 +611,8 @@ class Handler(BaseHTTPRequestHandler):
               "freed": sum(r.get("size", 0) for r in results if r["ok"]),
               "free_delta": free_delta})
 
-    def _delete_one(self, raw):
-        rec = {"path": raw, "ok": False, "size": 0, "error": ""}
+    def _delete_one(self, raw, on_progress=None):
+        rec = {"path": raw, "ok": False, "size": 0, "files": 0, "error": ""}
         try:
             if not isinstance(raw, str) or len(raw) < 2:
                 raise ValueError("路径非法")
@@ -642,12 +639,11 @@ class Handler(BaseHTTPRequestHandler):
                 rec.update({"ok": True, "size": 0, "already": True, "note": "此前已不存在"})
                 return self._log_delete(rec)
 
-            size = measure(path)
-            force_delete(path)
+            files, size = force_delete(path, on_progress=on_progress)
 
             if os.path.lexists(path):
                 raise ValueError("还有内容没能删掉（可能正被程序占用）")
-            rec.update({"ok": True, "size": size})
+            rec.update({"ok": True, "size": size, "files": files})
         except Exception as e:
             rec["error"] = friendly_error(e)
             rec["error_raw"] = "%s: %s" % (type(e).__name__, e)

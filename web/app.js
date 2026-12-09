@@ -721,6 +721,13 @@ function setProg(done, total) {
   if (bar) bar.style.width = (total ? (done / total) * 100 : 0) + "%";
 }
 
+function markProgress(i, files, bytes) {
+  const row = document.getElementById("mi-" + i);
+  if (!row) return;
+  const note = row.querySelector(".s");
+  if (note) note.textContent = `${files.toLocaleString()} 个 · ${fmt(bytes)}`;
+}
+
 function markRow(kind, i, r) {
   const row = document.getElementById("mi-" + i);
   if (!row) return;
@@ -763,11 +770,28 @@ async function doDelete() {
   const results = new Array(paths.length);
   let finished = 0;
 
+  const t0 = performance.now();
+  const summaryText = () => {
+    const secs = Math.round((performance.now() - t0) / 1000);
+    const cur = Math.min(finished + 1, paths.length);
+    let t = `正在删除 ${cur} / ${paths.length}`;
+    if (secs >= 2) t += ` · 已用 ${secs} 秒`;
+    if (finished > 0 && secs >= 5) {
+      const per = finished / secs;
+      if (per > 0) t += ` · 约剩 ${Math.max(1, Math.round((paths.length - finished) / per))} 秒`;
+    }
+    return t;
+  };
+  const timer = setInterval(() => {
+    const el = $("#modalSummary");
+    if (el) el.textContent = summaryText();
+  }, 500);
+
   const settle = (i, r) => {
     results[i] = r;
     finished++;
     setProg(finished, paths.length);
-    $("#modalSummary").textContent = `正在删除 ${finished} / ${paths.length}`;
+    $("#modalSummary").textContent = summaryText();
     markRow(r.ok ? "ok" : "fail", i, r);
   };
 
@@ -803,6 +827,8 @@ async function doDelete() {
           cur = msg.i;
           settle(msg.i, msg);
           if (msg.i + 1 < paths.length) markRow("run", msg.i + 1);
+        } else if (msg.type === "progress") {
+          markProgress(msg.i, msg.files, msg.bytes);
         } else if (msg.type === "done") {
           summary = msg;
         }
@@ -810,6 +836,7 @@ async function doDelete() {
     }
     if (!summary) throw new Error("连接中断，没有收到完成信号");
   } catch (e) {
+    clearInterval(timer);
     let msg;
     if (e instanceof TypeError) {
       setOnline(false);
@@ -831,6 +858,7 @@ async function doDelete() {
     return;
   }
 
+  clearInterval(timer);
   try { applyDeleted(list, results); } catch (e) { console.error("界面状态更新失败", e); }
   refreshDrives();
 
@@ -863,8 +891,9 @@ async function doDelete() {
   if (summary.deleted > 0) done += " · 记得清空回收站";
   toast(done);
 
-  const warned = summary.freed > 200 * 1024 * 1024 &&
-                 (summary.free_delta || 0) < summary.freed * 0.5;
+  // 只有删得够多、且空间几乎没回来时才提示，避免其它程序同时写盘造成误报
+  const warned = summary.freed > 1024 * 1024 * 1024 &&
+                 (summary.free_delta || 0) < summary.freed * 0.3;
   if (warned) {
     setTimeout(() => toast("注意：文件已移出原位，但磁盘空间没有释放，多半是进了回收站，清空回收站才能真正腾出空间"), 2600);
   }
