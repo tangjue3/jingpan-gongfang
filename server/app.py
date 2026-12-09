@@ -246,8 +246,39 @@ def load_scan(key):
         return None
 
 
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JingPan/1.1"
+    server_version = "JingPan/1.4"
+
+    def _origin_ok(self):
+        """只接受本机页面的请求。
+
+        服务跑在 localhost，如果不校验来源，你浏览任意恶意网页时，
+        那个页面就能偷偷向 127.0.0.1:8765 发 POST 删掉你的文件。
+        命令行（curl / AI agent）不带 Origin，照常可用。
+        """
+        origin = self.headers.get("Origin")
+        if origin:
+            try:
+                host = (urlparse(origin).hostname or "").lower()
+            except ValueError:
+                return False
+            if host not in LOOPBACK:
+                return False
+
+        raw = (self.headers.get("Host") or "").strip()
+        if raw.startswith("["):
+            host_only = raw[1:raw.find("]")] if "]" in raw else raw
+        else:
+            host_only = raw.split(":")[0]
+        if host_only and host_only.lower() not in LOOPBACK:
+            return False      # 挡住 DNS rebinding：域名解析到 127.0.0.1 也会被这里拦下
+
+        if (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+            return False
+        return True
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[web] " + fmt % args + "\n")
@@ -325,6 +356,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------- GET
     def do_GET(self):
+        if not self._origin_ok():
+            return self._json({"ok": False, "error": "只接受来自本机页面的请求"}, 403)
         u = urlparse(self.path)
         path = unquote(u.path)
         qs = parse_qs(u.query)
@@ -372,6 +405,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------- POST
     def do_POST(self):
+        if not self._origin_ok():
+            return self._json({"ok": False, "error": "只接受来自本机页面的请求"}, 403)
         u = urlparse(self.path)
         try:
             n = int(self.headers.get("Content-Length") or 0)
