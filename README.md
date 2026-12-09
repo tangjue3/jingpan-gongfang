@@ -21,7 +21,7 @@
 **如果你有能操作电脑的 AI**（WorkBuddy、Claude Code、Cursor、Codex、Cline 这类），把下面这段发给它：
 
 ```text
-读一下这个仓库：https://github.com/<你的用户名>/jingpan-gongfang
+读一下这个仓库：https://github.com/tangjue3/jingpan-gongfang
 按里面的 AGENTS.md 帮我分析这台电脑的磁盘占用，给我一份「哪些能删、为什么」的清单。
 我逐条确认之前，什么都不要删。
 ```
@@ -66,7 +66,7 @@ WizTree、TreeSize、SpaceSniffer 都能画出漂亮的矩形图，但它们都�
 只需要 **Python 3.9+**，没有任何第三方依赖。不用 pip、不用 Node、不用 Electron。
 
 ```bash
-git clone https://github.com/<你的用户名>/jingpan-gongfang.git
+git clone https://github.com/tangjue3/jingpan-gongfang.git
 cd jingpan-gongfang
 python server/app.py
 ```
@@ -111,7 +111,7 @@ python --version      # 需要 3.9 或更高；macOS/Linux 可能是 python3
 #### 步骤 2 · 获取并启动
 
 ```bash
-git clone https://github.com/<你的用户名>/jingpan-gongfang.git
+git clone https://github.com/tangjue3/jingpan-gongfang.git
 cd jingpan-gongfang
 python server/app.py --no-browser --port 8765
 ```

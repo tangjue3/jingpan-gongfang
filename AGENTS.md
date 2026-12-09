@@ -28,7 +28,7 @@ python --version
 ### 2. 获取并启动服务
 
 ```bash
-git clone https://github.com/<你的用户名>/jingpan-gongfang.git
+git clone https://github.com/tangjue3/jingpan-gongfang.git
 cd jingpan-gongfang
 python server/app.py --no-browser --port 8765
 ```
