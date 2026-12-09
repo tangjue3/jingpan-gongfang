@@ -4,15 +4,17 @@
 
 ## 你要做的事
 
-**默认只做一件事：把服务跑起来，把网址交给用户。**
+用户多半不懂哪些目录能删。你要做的是：**装好 → 扫描 → 告诉他哪些能删、为什么 → 把网页交给他**。
 
 ```bash
-python server/app.py --daemon --port 8765
+python server/app.py --daemon --port 8765   # 后台常驻，打印网址
+python server/scanner.py C                  # 扫描
+python server/scanner.py --report C --top 60 # 读摘要，别读 scan_*.json
 ```
 
-然后告诉用户打开 `http://127.0.0.1:8765/`，剩下的扫描、看图、勾选、删除都由用户自己在网页上完成。
+把判断写进 `data/advice.json`（格式见 AGENTS.md 步骤 5），然后让用户在网页上逐项过目。
 
-只有用户明确要求"顺便分析"时，才去扫描磁盘、读摘要、写 `data/advice.json`。不要主动分析，更不要主动删除。
+**唯一的红线：不要替用户删。** 勾选和确认必须他本人点。
 
 ```bash
 python server/app.py --no-browser --port 8765     # 后台启动

@@ -739,7 +739,7 @@ def health_url(port, timeout=1.5):
         return False
 
 
-def daemon_start(port):
+def daemon_start(port, open_browser=True):
     """把服务放到独立进程里跑，脱离当前终端。
 
     AI 在自己的终端里直接启动，命令一结束服务就跟着死了；页面随即断开。
@@ -747,6 +747,8 @@ def daemon_start(port):
     """
     if health_url(port):
         print(URL_FMT % port, flush=True)
+        if open_browser:
+            webbrowser.open(URL_FMT % port)
         return 0
 
     log_path = os.path.join(DATA, "server.log")
@@ -768,6 +770,8 @@ def daemon_start(port):
     for _ in range(60):          # 最多等 12 秒
         if health_url(port):
             print(URL_FMT % port, flush=True)
+            if open_browser:
+                webbrowser.open(URL_FMT % port)
             print("服务已在后台运行。停止：python server/app.py --stop", flush=True)
             print("日志：%s" % log_path, flush=True)
             return 0
@@ -820,7 +824,7 @@ def main():
     if a.stop:
         return daemon_stop()
     if a.daemon:
-        return daemon_start(a.port or DEFAULT_PORT)
+        return daemon_start(a.port or DEFAULT_PORT, open_browser=not a.no_browser)
 
     os.makedirs(DATA, exist_ok=True)
     port = a.port or free_port()
