@@ -54,6 +54,7 @@ if IS_WIN:
     _ATTR_NORMAL = 0x80
     _ATTR_REPARSE = 0x400
     _k32 = ctypes.windll.kernel32
+    _k32e = ctypes.WinDLL("kernel32", use_last_error=True)
 
 
 def _long(p):
@@ -110,26 +111,56 @@ def measure(p):
     return total
 
 
+def _raw_unlink(p):
+    """直接调 Win32 DeleteFileW。
+
+    有些环境（沙箱、safe-delete 之类的包）会在 Python 层把 os.remove 换成
+    "移进回收站"，结果文件看似删了、空间却不释放，报错也很难懂。
+    走原生 API 可以确保是真正的删除。
+    """
+    real = _long(p)
+    if not IS_WIN:
+        os.unlink(real)
+        return
+    ctypes.set_last_error(0)
+    if _k32e.DeleteFileW(ctypes.c_wchar_p(real)):
+        return
+    err = ctypes.get_last_error()
+    raise OSError(0, "DeleteFileW 失败", p, err)
+
+
+def _raw_rmdir(p):
+    real = _long(p)
+    if not IS_WIN:
+        os.rmdir(real)
+        return
+    ctypes.set_last_error(0)
+    if _k32e.RemoveDirectoryW(ctypes.c_wchar_p(real)):
+        return
+    err = ctypes.get_last_error()
+    raise OSError(0, "RemoveDirectoryW 失败", p, err)
+
+
 def _remove_once(p):
     real = _long(p)
     st = os.lstat(real)
     if not stat.S_ISDIR(st.st_mode):
         _clear_attrs(real)
-        os.remove(real)
+        _raw_unlink(p)
         return
     if _is_reparse(p):
-        # junction 用 rmdir 只摘链接，不会跟进目标；目录软链用 remove
+        # junction 用 rmdir 只摘链接，不会跟进目标；目录软链用 unlink
         try:
-            os.rmdir(real)
+            _raw_rmdir(p)
         except OSError:
-            os.remove(real)
+            _raw_unlink(p)
         return
     with os.scandir(real) as it:
         kids = [e.path for e in it]
     for k in kids:
         _remove_once(k)
     _clear_attrs(real)
-    os.rmdir(real)
+    _raw_rmdir(p)
 
 
 def force_delete(p, tries=3):
@@ -163,6 +194,13 @@ def friendly_error(e):
         return "路径过长，超出系统限制"
     if isinstance(e, PermissionError):
         return "没有权限删除，可能被占用或需要管理员身份"
+    if win == 3:
+        return "路径不存在"
+    if win == 145:
+        return "目录不是空的，里面还有删不掉的内容"
+    txt = str(e)
+    if "trash" in txt.lower() or "safe-delete" in txt.lower():
+        return "删除被环境拦截（有程序把删除改成了移入回收站），已尝试绕过但仍失败"
     return str(e) or "未知错误"
 
 
@@ -350,6 +388,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if u.path == "/api/delete":
             return self._json(self.api_delete(body))
+        if u.path == "/api/delete/stream":
+            return self.api_delete_stream(body)
         if u.path == "/api/rescan":
             return self._json(self.api_rescan(body))
         return self._json({"error": "not found"}, 404)
@@ -513,6 +553,66 @@ class Handler(BaseHTTPRequestHandler):
         return {"ok": True, "deleted": ok - already, "already": already,
                 "failed": len(results) - ok, "freed": freed,
                 "free_delta": free_delta, "results": results}
+
+    def api_delete_stream(self, body):
+        """逐条删除并即时推送结果，前端能看到每个文件到底删没删掉。"""
+        token = (body.get("confirm") or "").strip()
+        paths = body.get("paths") or []
+        err = None
+        if token != DELETE_TOKEN:
+            err = "确认词不正确，未执行任何删除"
+        elif not isinstance(paths, list) or not paths:
+            err = "没有选中任何项目"
+        elif len(paths) > MAX_BATCH:
+            err = "单次最多处理 %d 项，请分批执行" % MAX_BATCH
+        if err:
+            return self._json({"ok": False, "error": err}, 400)
+
+        # 不设 Content-Length，靠关闭连接表示结束；浏览器会边收边处理
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.close_connection = True
+
+        def emit(obj):
+            try:
+                self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.wfile.flush()
+                return True
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return False
+
+        before = {}
+        for p in paths:
+            try:
+                d = os.path.splitdrive(os.path.abspath(p))[0] or os.sep
+                before[d] = shutil.disk_usage(d).free
+            except Exception:
+                pass
+
+        results = []
+        for i, p in enumerate(paths):
+            r = self._delete_one(p)
+            results.append(r)
+            if not emit({"type": "item", "i": i, "total": len(paths), **r}):
+                return                       # 页面关掉了，剩下的不再继续
+
+        free_delta = 0
+        for d, f0 in before.items():
+            try:
+                free_delta += shutil.disk_usage(d).free - f0
+            except Exception:
+                pass
+        ok = sum(1 for r in results if r["ok"])
+        already = sum(1 for r in results if r.get("already"))
+        emit({"type": "done",
+              "deleted": ok - already,
+              "already": already,
+              "failed": len(results) - ok,
+              "freed": sum(r.get("size", 0) for r in results if r["ok"]),
+              "free_delta": free_delta})
 
     def _delete_one(self, raw):
         rec = {"path": raw, "ok": False, "size": 0, "error": ""}

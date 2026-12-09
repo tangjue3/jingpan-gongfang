@@ -178,7 +178,8 @@ curl -X POST http://127.0.0.1:8765/api/delete \
 | GET | `/api/summary/<KEY>?top=N` | 给 AI 读的精简摘要 |
 | GET | `/api/advice` | 当前加载的 AI 建议 |
 | POST | `/api/rescan` | 后台重新扫描，body `{"key":"C"}` |
-| POST | `/api/delete` | 删除，body `{"confirm":"确认删除","paths":[...]}` |
+| POST | `/api/delete` | 删除（一次返回全部结果），body `{"confirm":"确认删除","paths":[...]}` |
+| POST | `/api/delete/stream` | 删除（逐条流式返回 NDJSON，界面用这个） |
 
 ---
 

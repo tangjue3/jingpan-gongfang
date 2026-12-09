@@ -403,3 +403,32 @@ body.offline .app { padding-top: 0; }
 .offline-bar b { color: #8a5c12; }
 .offline-bar button { margin-left: auto; }
 .ghost-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
+
+
+/* ---------------- 删除进度 ---------------- */
+.prog { display: none; height: 4px; border-radius: 2px; background: #ecece6; overflow: hidden; margin-top: 11px; }
+.prog.on { display: block; }
+.prog i { display: block; height: 100%; width: 0; background: var(--safe); transition: width .25s ease; }
+
+.mitem .st { flex: none; width: 14px; text-align: center; font-size: 11px; color: var(--ink-3); line-height: 1.6; }
+.mitem.ok .st { color: var(--safe); }
+.mitem.fail .st { color: #b4432f; }
+.mitem.wait { opacity: .5; }
+.mitem.run { background: #f7f7f1; }
+.mitem.run .s { color: var(--ink-3); }
+.mitem.ok .s { color: var(--ink-3); }
+
+.spin-sm {
+  display: inline-block; width: 9px; height: 9px;
+  border: 1.5px solid #d5d5cb; border-top-color: #6b6b62;
+  border-radius: 50%; animation: jpspin .7s linear infinite;
+}
+@keyframes jpspin { to { transform: rotate(360deg); } }
+
+
+/* 删除结果态：标题换掉、警告行藏起来、失败原因独占一行 */
+.modal-mask.result .warn { display: none; }
+.mitem .body2 { flex: 1; min-width: 0; }
+.mitem .body2 .p { display: block; color: var(--ink-2); word-break: break-all; line-height: 1.5; }
+.mitem .why { display: block; margin-top: 3px; font-size: 11.5px; color: #b4432f; line-height: 1.55; }
+.mitem.fail .s { display: none; }

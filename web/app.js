@@ -654,6 +654,9 @@ function openModal() {
     .sort((a, b) => b.size - a.size)
     .map((n) => `<div class="mitem"><span class="p">${esc(n.path)}</span><span class="s">${fmt(n.size)}</span></div>`)
     .join("");
+  $("#modalTitle").textContent = "确认永久删除";
+  $("#modal").classList.remove("result");
+  $("#modalCancel").textContent = "取消";
   $("#modalOk").disabled = false;
   $("#modalOk").textContent = "确认删除";
   S.modalMode = null;
@@ -661,76 +664,168 @@ function openModal() {
   setTimeout(() => $("#modalCancel").focus(), 60);
 }
 
+/* 删除过程：一条一条推进，每删完一个就更新那一行 */
+function enterDeletingMode(list) {
+  S.modalMode = "deleting";
+  $("#modalProg").classList.add("on");
+  $("#modalSummary").textContent = `正在删除 0 / ${list.length}`;
+  $("#modalList").innerHTML = list.map((n, i) =>
+    `<div class="mitem wait" id="mi-${i}" data-p="${esc(n.path)}">
+       <span class="st"></span>
+       <span class="p">${esc(n.path)}</span>
+       <span class="s">${fmt(n.size)}</span>
+     </div>`).join("");
+  setProg(0, list.length);
+  if (list.length) markRow("run", 0);
+}
+
+function setProg(done, total) {
+  const bar = $("#modalProgBar");
+  if (bar) bar.style.width = (total ? (done / total) * 100 : 0) + "%";
+}
+
+function markRow(kind, i, r) {
+  const row = document.getElementById("mi-" + i);
+  if (!row) return;
+  row.className = "mitem " + kind;
+  const st = row.querySelector(".st");
+  const note = row.querySelector(".s");
+  if (kind === "ok") {
+    st.textContent = r && r.already ? "–" : "✓";
+    if (note) note.textContent = r && r.already ? "此前已不存在" : fmt(r ? r.size : 0);
+  } else if (kind === "fail") {
+    // 失败原因单独占一行，不和路径挤在一起
+    const why = (r && r.error) || "未知原因";
+    row.innerHTML = `<span class="st">✗</span><div class="body2">` +
+      `<span class="p">${row.dataset.p || ""}</span>` +
+      `<span class="why">${esc(why)}</span></div>`;
+  } else if (kind === "run") {
+    st.innerHTML = '<span class="spin-sm"></span>';
+  }
+  if (kind !== "wait" && row.scrollIntoView) {
+    row.scrollIntoView({ block: "nearest" });
+  }
+}
+
 async function doDelete() {
+  // 确认弹窗没开就不许删 —— 删除必须经过"看到清单再点确认"这一步
+  if (!$("#modal").classList.contains("on")) return;
   if (S.modalMode === "fail") { closeModal(); return; }
+  if (S.modalMode === "deleting") return;
   const list = markedNodes();
   if (!list.length) return;
+
   const btn = $("#modalOk");
+  const cancel = $("#modalCancel");
   btn.disabled = true;
   btn.textContent = "删除中…";
+  if (cancel) cancel.disabled = true;
+  enterDeletingMode(list);
 
-  let data;
-  const ctrl = new AbortController();
-  const guard = setTimeout(() => ctrl.abort(), 30000);
+  const paths = list.map((n) => n.path);
+  const results = new Array(paths.length);
+  let finished = 0;
+
+  const settle = (i, r) => {
+    results[i] = r;
+    finished++;
+    setProg(finished, paths.length);
+    $("#modalSummary").textContent = `正在删除 ${finished} / ${paths.length}`;
+    markRow(r.ok ? "ok" : "fail", i, r);
+  };
+
+  let summary = null;
   try {
-    const res = await fetch("/api/delete", {
+    const res = await fetch("/api/delete/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirm: "确认删除", paths: list.map((n) => n.path) }),
-      signal: ctrl.signal,
+      body: JSON.stringify({ confirm: "确认删除", paths }),
     });
-    data = await res.json();
-    if (!data.ok) throw new Error(data.error || "删除失败");
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.error || ("服务拒绝：" + res.status));
+    }
+    if (!res.body || !res.body.getReader) throw new Error("浏览器不支持流式读取");
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let cur = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch (_) { continue; }
+        if (msg.type === "item") {
+          cur = msg.i;
+          settle(msg.i, msg);
+          if (msg.i + 1 < paths.length) markRow("run", msg.i + 1);
+        } else if (msg.type === "done") {
+          summary = msg;
+        }
+      }
+    }
+    if (!summary) throw new Error("连接中断，没有收到完成信号");
   } catch (e) {
     let msg;
-    if (e.name === "AbortError") {
-      msg = "请求超时，请刷新页面确认实际结果";
-    } else if (e instanceof TypeError) {
-      // fetch 抛 TypeError 基本都是连不上本地服务，不是文件的问题
+    if (e instanceof TypeError) {
       setOnline(false);
-      msg = "本地服务已断开，删除没有执行。双击 启动.bat 重新启动后再试";
+      msg = "本地服务已断开，删除已中止。双击 启动.bat 重新启动后再试。";
     } else {
-      msg = "删除失败：" + e.message;
+      msg = "删除中断：" + e.message;
     }
     toast(msg);
-    btn.textContent = "确认删除";
+    // 已经处理过的照样反映到图上，没处理到的标出来
+    for (let i = 0; i < paths.length; i++) {
+      if (!results[i]) { results[i] = { ok: false, error: "未执行（连接中断）" }; markRow("fail", i, results[i]); }
+    }
+    btn.textContent = "关闭";
     btn.disabled = false;
+    if (cancel) cancel.disabled = false;
+    S.modalMode = null;
+    try { applyDeleted(list, results); } catch (_) { }
+    refreshDrives();
     return;
-  } finally {
-    clearTimeout(guard);
   }
 
-  // 服务端已经删完了。即便界面更新出错，也不能把弹窗卡在"删除中"。
-  try {
-    applyDeleted(list, data.results);
-  } catch (e) {
-    console.error("界面状态更新失败，建议刷新页面", e);
-  }
+  try { applyDeleted(list, results); } catch (e) { console.error("界面状态更新失败", e); }
   refreshDrives();
 
-  if (data.failed > 0) {
-    // 部分失败：不关弹窗，把没删掉的项和原因列出来
-    const fails = data.results.filter((r) => !r.ok);
-    $("#modalSummary").textContent = `有 ${fails.length} 项没删掉，其余已完成。原因见下：`;
-    $("#modalList").innerHTML = fails.map((r) =>
-      `<div class="mitem fail"><span class="p">${esc(r.path)}</span>` +
-      `<span class="s">${esc(r.error || "未知原因")}</span></div>`).join("");
-    $("#modalOk").textContent = "知道了";
+  const failedCount = results.filter((r) => r && !r.ok).length;
+  if (cancel) cancel.disabled = false;
+
+  if (failedCount > 0) {
+    // 不糊弄：把没删掉的逐条留在弹窗里，原因写在行上
+    $("#modalTitle").textContent = "删除结果";
+    $("#modal").classList.add("result");
+    $("#modalSummary").textContent =
+      `${results.length - failedCount} 项成功，${failedCount} 项没删掉。原因写在对应行下方。`;
+    if (cancel) cancel.textContent = "关闭";
+    $("#modalProg").classList.remove("on");
+    btn.textContent = "知道了";
+    btn.disabled = false;
     S.modalMode = "fail";
+    const firstFail = document.querySelector("#modalList .mitem.fail");
+    if (firstFail && firstFail.scrollIntoView) firstFail.scrollIntoView({ block: "nearest" });
     updateFooter();
+    toast(`${failedCount} 项没能删掉，原因已列出`);
     return;
   }
 
   closeModal();
   const bits = [];
-  if (data.deleted) bits.push(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}`);
-  if (data.already) bits.push(`${data.already} 项此前已不存在`);
-  if (data.failed) bits.push(`${data.failed} 项失败`);
-
-  // 文件没了但空间没回来 —— 多半是被移进了回收站（或被安全软件接管）
-  const warned = data.freed > 200 * 1024 * 1024 &&
-                 (data.free_delta || 0) < data.freed * 0.5;
+  if (summary.deleted) bits.push(`已删除 ${summary.deleted} 项，释放 ${fmt(summary.freed)}`);
+  if (summary.already) bits.push(`${summary.already} 项此前已不存在`);
   toast(bits.join("，") || "没有需要处理的项目");
+
+  const warned = summary.freed > 200 * 1024 * 1024 &&
+                 (summary.free_delta || 0) < summary.freed * 0.5;
   if (warned) {
     setTimeout(() => toast("注意：文件已移出原位，但磁盘空间没有释放，多半是进了回收站，清空回收站才能真正腾出空间"), 2600);
   }
@@ -1178,6 +1273,9 @@ function showTip(nd, px, py) {
 function closeModal() {
   $("#modal").classList.remove("on");
   S.modalMode = null;
+  $("#modalTitle").textContent = "确认永久删除";
+  $("#modal").classList.remove("result");
+  $("#modalCancel").textContent = "取消";
   $("#modalOk").disabled = false;
   $("#modalOk").textContent = "确认删除";
   S.modalMode = null;
