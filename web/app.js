@@ -18,6 +18,7 @@ const RISK_RGB = [
 ];
 const RISK_KEY = ["safe", "caution", "locked", "unknown"];
 const RISK_TXT = ["可删", "慎重", "别动", "待判断"];
+const FLASH_MS = 750;   // 删除后高亮时长
 
 const S = {
   ctx: null, W: 0, H: 0, dpr: 1,
@@ -352,6 +353,41 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// 删除后让重排过的区域亮一下，肉眼能看出"这块刚空出来、邻居补上了"
+function drawFlash() {
+  if (!S.flashNodes || !S.flashNodes.length) return;
+  const left = S.flashUntil - performance.now();
+  if (left <= 0) { S.flashNodes = null; return; }
+  const a = clamp(left / FLASH_MS, 0, 1) * 0.85;
+  const ctx = S.ctx, cam = S.cam;
+  ctx.save();
+  ctx.strokeStyle = `rgba(78,158,106,${a})`;
+  ctx.lineWidth = 2;
+  for (const nd of S.flashNodes) {
+    const r = nd && nd.rect;
+    if (!r) continue;
+    const x = r.x * cam.z + cam.x, y = r.y * cam.z + cam.y;
+    const w = r.w * cam.z, h = r.h * cam.z;
+    if (w < 3 || h < 3 || x > S.W || y > S.H || x + w < 0 || y + h < 0) continue;
+    ctx.strokeRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(0, h - 2));
+  }
+  ctx.restore();
+}
+
+function flashRegions(nodes) {
+  const keep = nodes.filter(Boolean).slice(0, 12);
+  if (!keep.length) return;
+  S.flashNodes = keep;
+  S.flashUntil = performance.now() + FLASH_MS;
+  const tick = () => {
+    if (!S.flashNodes) return;
+    if (performance.now() >= S.flashUntil) { S.flashNodes = null; schedule(); return; }
+    schedule();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function render() {
   S.frames = 0;
   if (!S.root) return;
@@ -362,6 +398,7 @@ function render() {
   ctx.fillRect(0, 0, S.W, S.H);
   drawNode(S.root, 0);
   drawAncestors();
+  drawFlash();
   $("#zoombadge").textContent = Math.round(S.cam.z * 100) + "%";
 }
 
@@ -822,7 +859,9 @@ async function doDelete() {
   const bits = [];
   if (summary.deleted) bits.push(`已删除 ${summary.deleted} 项，释放 ${fmt(summary.freed)}`);
   if (summary.already) bits.push(`${summary.already} 项此前已不存在`);
-  toast(bits.join("，") || "没有需要处理的项目");
+  let done = bits.join("，") || "没有需要处理的项目";
+  if (summary.deleted > 0) done += " · 记得清空回收站";
+  toast(done);
 
   const warned = summary.freed > 200 * 1024 * 1024 &&
                  (summary.free_delta || 0) < summary.freed * 0.5;
@@ -868,6 +907,7 @@ function applyDeleted(list, results) {
   renderList();
   syncFocus();
   schedule();
+  flashRegions(Array.from(touched));
 }
 
 /* ------------------------------------------------------------------ AI 建议 */
