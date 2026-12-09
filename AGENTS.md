@@ -65,10 +65,13 @@ xdg-open http://127.0.0.1:8765/   # Linux
 ```bash
 python server/scanner.py --list     # 列出磁盘，拿到 KEY
 python server/scanner.py C          # Windows 扫 C 盘
+python server/scanner.py D          # Windows 扫 D 盘
 python server/scanner.py /          # macOS / Linux 扫根目录
 ```
 
 KEY 是盘符（`C`）或 `ROOT` / `V_xxx`。**一个盘一份数据，不要合并统计。**
+
+用户说的是「清理磁盘」这类笼统的话，就把 `--list` 里的磁盘**逐个扫完**再出建议——他多半不知道是哪个盘满了，别只扫 C。
 
 耗时约 20–90 秒。看到 `完成：xxx 节点` 即为结束。
 
