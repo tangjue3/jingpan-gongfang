@@ -27,10 +27,36 @@
 ### 1. 检查环境
 
 ```bash
-python --version
+python --version      # 需要 3.9+；macOS / Linux 可能叫 python3
 ```
 
-需要 3.9+（macOS/Linux 可能要用 `python3`）。没有 Python 就停下来，让用户去 python.org 安装，**不要尝试替代方案**。
+有 3.9 以上 → 直接往下走。
+
+**没有（或版本太低）→ 先问用户，不要自己装。** 把下面这段说给他：
+
+```
+这台电脑还没装 Python，这个工具需要 3.9 以上才能跑。
+要我帮你装吗？大约 30 MB，装完就能继续。
+Windows 我用 winget 装，macOS 用 brew，Linux 用系统自带的包管理器。
+```
+
+**用户明确同意后**，才执行对应命令：
+
+```bash
+winget install --id Python.Python.3.12 -e --source winget   # Windows
+brew install python@3.12                                    # macOS（没 brew 就去 python.org 下 pkg）
+sudo apt install -y python3                                 # Debian / Ubuntu
+sudo dnf install -y python3                                 # Fedora
+```
+
+`winget` / `brew` 不存在时，去 <https://www.python.org/downloads/> 下对应平台的安装包，装的时候**勾上 "Add python.exe to PATH"**。
+
+装完注意两件事：
+
+1. **当前终端的环境变量没刷新**，直接敲 `python` 可能还是找不到。开新终端，或者用安装目录里的绝对路径。
+2. 告诉用户装了什么版本、装在哪，然后继续往下走。
+
+用户拒绝安装 → 停下，说明没有 Python 这个工具跑不起来，**不要硬找替代方案**。
 
 ### 2. 获取并后台启动
 

@@ -65,6 +65,8 @@ WizTree、TreeSize、SpaceSniffer 都能画出漂亮的矩形图，但它们都�
 
 只需要 **Python 3.9+**，没有任何第三方依赖。不用 pip、不用 Node、不用 Electron。
 
+> 没装 Python？直接把上面那句话发给 AI，它检测到之后会先问你要不要装，你同意才动手——`winget` 一条命令的事，不用你去网站找安装包。
+
 ```bash
 git clone https://github.com/tangjue3/jingpan-gongfang.git
 cd jingpan-gongfang
@@ -360,6 +362,9 @@ C 盘 137 万文件 82 秒，D 盘 232 万文件 21 秒。后台子进程跑，�
 
 **数据会上传吗？**
 不会。服务只监听 `127.0.0.1`。「复制摘要」只是把文本放进剪贴板，发不发给 AI 由你决定，而且摘要只有路径和体积，**不含文件内容**。
+
+**电脑上没装 Python 怎么办？**
+把上面「一句话用法」那段发给 AI 就行。它会先发现没装，问你「要我帮你装吗」，你同意后用 `winget`（Windows）/ `brew`（macOS）装上，装完接着跑。不想让它装的话，自己去 python.org 下载，**记得勾 "Add python.exe to PATH"**。
 
 **为什么有些目录显示 0 字节？**
 无权限读取，会被记为 0 并计入「无法访问」数量。
