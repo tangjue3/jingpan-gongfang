@@ -11,7 +11,7 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white">
   <img alt="零依赖" src="https://img.shields.io/badge/dependencies-0-brightgreen">
   <img alt="平台" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue">
 </p>
 
 ---
@@ -363,6 +363,9 @@ C 盘 137 万文件 82 秒，D 盘 232 万文件 21 秒。后台子进程跑，�
 **数据会上传吗？**
 不会。服务只监听 `127.0.0.1`。「复制摘要」只是把文本放进剪贴板，发不发给 AI 由你决定，而且摘要只有路径和体积，**不含文件内容**。
 
+**能拿它卖钱吗？**
+不能指望。GPL-3.0 允许你收费分发，但必须附带源码，拿到源码的人可以自由免费再分发——所以收不到钱。想把它包进闭源产品里也不行。自己用、公司内部批量部署、二次开发都随便。
+
 **电脑上没装 Python 怎么办？**
 把上面「一句话用法」那段发给 AI 就行。它会先发现没装，问你「要我帮你装吗」，你同意后用 `winget`（Windows）/ `brew`（macOS）装上，装完接着跑。不想让它装的话，自己去 python.org 下载，**记得勾 "Add python.exe to PATH"**。
 
@@ -430,6 +433,15 @@ python tools/check_public.py --all  # 检查全部已跟踪文件
 
 ## 许可
 
-[MIT](LICENSE) © 2026 刘宏伟
+[GPL-3.0](LICENSE) © 2026 刘宏伟
+
+说人话：
+
+- **自己用、公司电脑上装、学校项目里用** —— 随便用，免费，不用问我
+- **改了再发布** —— 可以，但你的版本也得按 GPL 开源
+- **包进闭源商业软件里卖** —— 不行
+- **直接拿它收费分发** —— 协议不禁止，但必须附上源码，而买家可以自由免费再分发，所以实际上卖不动。这就是选 GPL 的原因
+
+一个删缓存的工具，不该被谁包装成收费软件。
 
 <p align="center"><sub>如果这个工具帮你腾出了几 GB，点个 ⭐ 就是最好的支持。</sub></p>
