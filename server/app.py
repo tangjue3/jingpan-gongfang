@@ -739,6 +739,32 @@ def health_url(port, timeout=1.5):
         return False
 
 
+def port_free(port):
+    """端口是否可用。
+
+    注意：Windows 上带 SO_REUSEADDR 的 bind 能"抢"一个正在监听的端口，
+    光看 bind 成功会误判，所以先探一下有没有人在听。
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as c:
+        c.settimeout(0.25)
+        if c.connect_ex(("127.0.0.1", port)) == 0:
+            return False
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def pick_port(preferred):
+    """首选端口被别的程序占着时，往后顺延找一个能用的。"""
+    for port in [preferred] + [preferred + i for i in range(1, 12)]:
+        if port_free(port):
+            return port
+    return preferred
+
+
 def daemon_start(port, open_browser=True):
     """把服务放到独立进程里跑，脱离当前终端。
 
@@ -751,6 +777,7 @@ def daemon_start(port, open_browser=True):
             webbrowser.open(URL_FMT % port)
         return 0
 
+    port = pick_port(port)       # 8765 被占用就往后找
     log_path = os.path.join(DATA, "server.log")
     os.makedirs(DATA, exist_ok=True)
     log = open(log_path, "ab")
