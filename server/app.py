@@ -11,20 +11,26 @@ import json
 import mimetypes
 import os
 import shutil
+import signal
 import stat
 import socket
+import subprocess
 import sys
 import threading
 import time
 import traceback
+import urllib.request
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, unquote, parse_qs
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_PORT = 8765
+URL_FMT = "http://127.0.0.1:%d/"
 DATA = os.path.join(BASE, "data")
 WEB = os.path.join(BASE, "web")
 LOG = os.path.join(DATA, "deleted.jsonl")
+PID = os.path.join(DATA, "server.pid")
 ADVICE = os.path.join(DATA, "advice.json")
 
 sys.path.insert(0, os.path.join(BASE, "server"))
@@ -725,17 +731,107 @@ def free_port(start=8765):
     return start
 
 
+def health_url(port, timeout=1.5):
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/health" % port, timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def daemon_start(port):
+    """把服务放到独立进程里跑，脱离当前终端。
+
+    AI 在自己的终端里直接启动，命令一结束服务就跟着死了；页面随即断开。
+    用这个方式启动，服务会挂在后台，直到用户显式 --stop。
+    """
+    if health_url(port):
+        print(URL_FMT % port, flush=True)
+        return 0
+
+    log_path = os.path.join(DATA, "server.log")
+    os.makedirs(DATA, exist_ok=True)
+    log = open(log_path, "ab")
+    args = [sys.executable, os.path.abspath(__file__), "--no-browser",
+            "--child", "--port", str(port)]
+
+    kwargs = {"cwd": BASE, "stdin": subprocess.DEVNULL,
+              "stdout": log, "stderr": subprocess.STDOUT, "close_fds": True}
+    if os.name == "nt":
+        DETACHED_PROCESS = 0x00000008
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
+        kwargs["creationflags"] = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(args, **kwargs)
+
+    for _ in range(60):          # 最多等 12 秒
+        if health_url(port):
+            print(URL_FMT % port, flush=True)
+            print("服务已在后台运行。停止：python server/app.py --stop", flush=True)
+            print("日志：%s" % log_path, flush=True)
+            return 0
+        time.sleep(0.2)
+
+    print("启动失败，请看日志：%s" % log_path, flush=True)
+    return 1
+
+
+def daemon_stop():
+    if not os.path.exists(PID):
+        print("没有找到运行中的服务", flush=True)
+        return 1
+    try:
+        pid = int(open(PID, encoding="utf-8").read().strip())
+    except (OSError, ValueError):
+        print("PID 文件损坏，已删除", flush=True)
+        try:
+            os.remove(PID)
+        except OSError:
+            pass
+        return 1
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)],
+                           capture_output=True, check=False)
+        else:
+            os.kill(pid, signal.SIGTERM)
+        print("已停止服务 (PID %d)" % pid, flush=True)
+    except Exception as e:
+        print("停止失败：%s" % e, flush=True)
+        return 1
+    try:
+        os.remove(PID)
+    except OSError:
+        pass
+    return 0
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser(description="净盘工坊本地服务")
     ap.add_argument("--port", type=int, default=0, help="指定端口，默认自动选择")
     ap.add_argument("--no-browser", action="store_true", help="不自动打开浏览器（给自动化/AI 用）")
+    ap.add_argument("--daemon", action="store_true", help="后台常驻运行，终端关掉也不退出")
+    ap.add_argument("--stop", action="store_true", help="停止后台运行的服务")
+    ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
+
+    if a.stop:
+        return daemon_stop()
+    if a.daemon:
+        return daemon_start(a.port or DEFAULT_PORT)
 
     os.makedirs(DATA, exist_ok=True)
     port = a.port or free_port()
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = "http://127.0.0.1:%d/" % port
+    url = URL_FMT % port
+    try:
+        with open(PID, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
+
     print("净盘工坊已启动: %s" % url, flush=True)
     print("按 Ctrl+C 停止", flush=True)
 
@@ -745,7 +841,13 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\n已停止")
+    finally:
+        try:
+            os.remove(PID)
+        except OSError:
+            pass
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)
