@@ -432,3 +432,14 @@ body.offline .app { padding-top: 0; }
 .mitem .body2 .p { display: block; color: var(--ink-2); word-break: break-all; line-height: 1.5; }
 .mitem .why { display: block; margin-top: 3px; font-size: 11.5px; color: #b4432f; line-height: 1.55; }
 .mitem.fail .s { display: none; }
+
+
+/* 进度条下方的「已删 / 总数」 */
+.prog-meta {
+  display: none; justify-content: space-between; align-items: baseline;
+  margin-top: 6px; font-size: 11px; color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.prog-meta.on { display: flex; }
+.prog-meta #progDone { color: var(--ink-2); }
+.modal-mask.result .prog, .modal-mask.result .prog-meta { display: none; }

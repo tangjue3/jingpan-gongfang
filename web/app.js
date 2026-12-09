@@ -704,24 +704,79 @@ function openModal() {
 /* 删除过程：一条一条推进，每删完一个就更新那一行 */
 function enterDeletingMode(list) {
   S.modalMode = "deleting";
+  // 扫描结果里已经有每个目录包含多少个文件，直接拿来当分母，不用再跑一遍
+  const expected = list.reduce((sum, n) => sum + (n.count || 0), 0);
+  S.prog = {
+    expected: expected,
+    items: list.length,
+    doneItems: 0,
+    files: {},
+    startedAt: performance.now(),
+  };
   $("#modalProg").classList.add("on");
-  $("#modalSummary").textContent = `正在删除 0 / ${list.length}`;
+  $("#modalProgMeta").classList.add("on");
   $("#modalList").innerHTML = list.map((n, i) =>
     `<div class="mitem wait" id="mi-${i}" data-p="${esc(n.path)}">
        <span class="st"></span>
        <span class="p">${esc(n.path)}</span>
        <span class="s">${fmt(n.size)}</span>
      </div>`).join("");
-  setProg(0, list.length);
+  updateProgress();
   if (list.length) markRow("run", 0);
 }
 
-function setProg(done, total) {
+function progDeletedFiles() {
+  const f = S.prog ? S.prog.files : {};
+  let n = 0;
+  for (const k in f) n += f[k];
+  return n;
+}
+
+function updateProgress() {
+  const p = S.prog;
+  if (!p) return;
+  const deleted = progDeletedFiles();
   const bar = $("#modalProgBar");
-  if (bar) bar.style.width = (total ? (done / total) * 100 : 0) + "%";
+  const doneEl = $("#progDone");
+  const totalEl = $("#progTotal");
+
+  if (p.expected > 0) {
+    if (bar) bar.style.width = Math.min(100, (deleted / p.expected) * 100) + "%";
+    if (doneEl) doneEl.textContent = "已删 " + deleted.toLocaleString();
+    if (totalEl) totalEl.textContent = "共 " + p.expected.toLocaleString() + " 个文件";
+  } else {
+    if (bar) bar.style.width = (p.doneItems / Math.max(1, p.items)) * 100 + "%";
+    if (doneEl) doneEl.textContent = "已删 " + p.doneItems;
+    if (totalEl) totalEl.textContent = "共 " + p.items + " 项";
+  }
+}
+
+function updateDeletingText() {
+  const p = S.prog;
+  if (!p) return;
+  const secs = Math.max(0, Math.round((performance.now() - p.startedAt) / 1000));
+  const cur = Math.min(p.doneItems + 1, p.items);
+  let t = p.items > 1 ? `正在删除 ${cur} / ${p.items}` : "正在删除";
+  if (secs >= 2) t += ` · 已用 ${secs} 秒`;
+
+  // 剩余时间优先按文件数估，比按条目数准得多
+  if (secs >= 3) {
+    const deleted = progDeletedFiles();
+    const base = p.expected > 0 ? deleted : p.doneItems;
+    const total = p.expected > 0 ? p.expected : p.items;
+    if (base > 0 && total > base) {
+      const rate = base / secs;
+      t += ` · 约剩 ${Math.max(1, Math.round((total - base) / rate))} 秒`;
+    }
+  }
+  if (p.expected > 3000 && secs >= 2) t += "（文件较多，请别关页面）";
+  const el = $("#modalSummary");
+  if (el) el.textContent = t;
 }
 
 function markProgress(i, files, bytes) {
+  if (S.prog) S.prog.files[i] = files;
+  updateProgress();
   const row = document.getElementById("mi-" + i);
   if (!row) return;
   const note = row.querySelector(".s");
@@ -770,28 +825,17 @@ async function doDelete() {
   const results = new Array(paths.length);
   let finished = 0;
 
-  const t0 = performance.now();
-  const summaryText = () => {
-    const secs = Math.round((performance.now() - t0) / 1000);
-    const cur = Math.min(finished + 1, paths.length);
-    let t = `正在删除 ${cur} / ${paths.length}`;
-    if (secs >= 2) t += ` · 已用 ${secs} 秒`;
-    if (finished > 0 && secs >= 5) {
-      const per = finished / secs;
-      if (per > 0) t += ` · 约剩 ${Math.max(1, Math.round((paths.length - finished) / per))} 秒`;
-    }
-    return t;
-  };
-  const timer = setInterval(() => {
-    const el = $("#modalSummary");
-    if (el) el.textContent = summaryText();
-  }, 500);
+  const timer = setInterval(updateDeletingText, 500);
 
   const settle = (i, r) => {
     results[i] = r;
     finished++;
-    setProg(finished, paths.length);
-    $("#modalSummary").textContent = summaryText();
+    if (S.prog) {
+      S.prog.doneItems = finished;
+      S.prog.files[i] = r.files || 0;
+    }
+    updateProgress();
+    updateDeletingText();
     markRow(r.ok ? "ok" : "fail", i, r);
   };
 
@@ -873,6 +917,7 @@ async function doDelete() {
       `${results.length - failedCount} 项成功，${failedCount} 项没删掉。原因写在对应行下方。`;
     if (cancel) cancel.textContent = "关闭";
     $("#modalProg").classList.remove("on");
+    $("#modalProgMeta").classList.remove("on");
     btn.textContent = "知道了";
     btn.disabled = false;
     S.modalMode = "fail";
