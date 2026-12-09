@@ -17,6 +17,14 @@ if not defined PY (
     exit /b 1
 )
 
+netstat -ano | findstr /R /C:"127.0.0.1:8765 .*LISTENING" >nul
+if not errorlevel 1 (
+    echo 净盘工坊已经在运行，正在打开浏览器...
+    start "" http://127.0.0.1:8765/
+    timeout /t 2 >nul
+    exit /b 0
+)
+
 echo 正在启动净盘工坊，浏览器会自动打开...
 "%PY%" "server\app.py"
 echo.

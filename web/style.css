@@ -301,6 +301,7 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
 .mitem { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid #f3f3ee; font-size: 12px; }
 .mitem .p { flex: 1; word-break: break-all; color: var(--ink-2); line-height: 1.5; }
 .mitem .s { color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11px; }
+.mitem.fail .s { color: #b4432f; white-space: normal; text-align: right; max-width: 55%; line-height: 1.5; }
 .modal-f { padding: 14px 20px 18px; border-top: 1px solid var(--line); }
 .modal-f .warn {
   font-size: 12px; color: #8a2f22; background: #fdf0ee; border-radius: 8px;
@@ -382,3 +383,23 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
 /* 未扫描的磁盘 */
 .drive-tab.idle { opacity: .6; }
 .drive-tab.idle .dot { background: #cfcfc8; }
+
+
+/* ---------------- 服务断开提示 ---------------- */
+.offline-bar {
+  display: none; align-items: center; gap: 10px;
+  padding: 9px 16px; font-size: 12.5px; color: #6b4a08;
+  background: #fdf3dd; border-bottom: 1px solid #f0ddae;
+}
+body.offline .offline-bar { display: flex; }
+body.offline .app { padding-top: 0; }
+.offline-bar .dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #d2a14a; flex: none;
+}
+.offline-bar code {
+  background: #fff; border: 1px solid #ecd9aa; border-radius: 3px;
+  padding: 0 4px; font-size: 11.5px;
+}
+.offline-bar b { color: #8a5c12; }
+.offline-bar button { margin-left: auto; }
+.ghost-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }

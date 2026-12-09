@@ -187,6 +187,9 @@ curl -X POST http://127.0.0.1:8765/api/delete \
 改了风险规则后跑：
 
 ```bash
-python tools/test_rules.py     # 27 条路径分级回归
-python tools/test_delete.py    # 删除接口的四道闸门
+python tools/test_rules.py        # 27 条路径分级回归
+python tools/test_delete.py       # 删除接口的四道闸门
+python tools/test_force_delete.py # 只读/隐藏/junction/深层嵌套的强制删除
 ```
+
+删除失败时，`data/deleted.jsonl` 里每条都记了 `error`（给人看）和 `error_raw`（原始异常），先看这个再排查。

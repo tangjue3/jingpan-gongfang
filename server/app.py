@@ -6,10 +6,12 @@
 扫描结果只读；删除接口有四道闸：路径校验、系统目录黑名单、确认词、批量上限。
 """
 
+import errno
 import json
 import mimetypes
 import os
 import shutil
+import stat
 import socket
 import sys
 import threading
@@ -41,6 +43,127 @@ FORBIDDEN = ([
     "/system/", "/usr/", "/bin/", "/sbin/", "/etc/", "/private/var/db/",
     "/library/", "/applications/", "/cores/", "/var/db/", "/snap/", "/boot/",
 ])
+
+
+# ---------------------------------------------------------------- 稳健删除
+# Windows 上删不掉，绝大多数是这几种：只读/隐藏/系统属性、文件被占用、路径超 260 字符、
+# 目录里有 junction 指向别处。这里逐个处理，失败再重试，而不是一次失败就放弃。
+if IS_WIN:
+    import ctypes
+
+    _ATTR_NORMAL = 0x80
+    _ATTR_REPARSE = 0x400
+    _k32 = ctypes.windll.kernel32
+
+
+def _long(p):
+    """超过 260 字符时加里长路径前缀，否则系统直接报"找不到路径"。"""
+    if not IS_WIN:
+        return p
+    ap = os.path.abspath(p)
+    if len(ap) < 240 or ap.startswith("\\\\?\\"):
+        return ap
+    if ap.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + ap[2:]
+    return "\\\\?\\" + ap
+
+
+def _clear_attrs(p):
+    """只读/隐藏/系统属性的文件，os.remove 会直接拒绝。先清掉属性再删。"""
+    try:
+        if IS_WIN:
+            _k32.SetFileAttributesW(ctypes.c_wchar_p(_long(p)), _ATTR_NORMAL)
+        else:
+            os.chmod(p, 0o700)
+    except Exception:
+        pass
+
+
+def _is_reparse(p):
+    if not IS_WIN:
+        return os.path.islink(p)
+    try:
+        st = os.lstat(p)
+        return bool(getattr(st, "st_file_attributes", 0) & _ATTR_REPARSE)
+    except OSError:
+        return False
+
+
+def measure(p):
+    """统计体积。junction / 软链不计入，避免把别处的数据算进来。"""
+    real = _long(p)
+    try:
+        st = os.lstat(real)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(st.st_mode):
+        return st.st_size
+    if _is_reparse(p):
+        return 0
+    total = 0
+    try:
+        with os.scandir(real) as it:
+            for e in it:
+                total += measure(e.path)
+    except OSError:
+        pass
+    return total
+
+
+def _remove_once(p):
+    real = _long(p)
+    st = os.lstat(real)
+    if not stat.S_ISDIR(st.st_mode):
+        _clear_attrs(real)
+        os.remove(real)
+        return
+    if _is_reparse(p):
+        # junction 用 rmdir 只摘链接，不会跟进目标；目录软链用 remove
+        try:
+            os.rmdir(real)
+        except OSError:
+            os.remove(real)
+        return
+    with os.scandir(real) as it:
+        kids = [e.path for e in it]
+    for k in kids:
+        _remove_once(k)
+    _clear_attrs(real)
+    os.rmdir(real)
+
+
+def force_delete(p, tries=3):
+    last = None
+    for i in range(tries):
+        try:
+            if not os.path.lexists(p):
+                return
+            _remove_once(p)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            last = e
+            time.sleep(0.15 * (i + 1))
+    if last:
+        raise last
+
+
+def friendly_error(e):
+    if isinstance(e, ValueError):
+        return str(e)
+    win = getattr(e, "winerror", None)
+    if win == 2:
+        return "路径不存在"
+    if win in (5, 32, 33):
+        return "文件正被其他程序占用，或没有删除权限。关掉相关程序后重试。"
+    if win == 145:
+        return "目录里还有删不掉的内容（多半被占用）"
+    if win == 206 or getattr(e, "errno", None) == errno.ENAMETOOLONG:
+        return "路径过长，超出系统限制"
+    if isinstance(e, PermissionError):
+        return "没有权限删除，可能被占用或需要管理员身份"
+    return str(e) or "未知错误"
 
 
 def human(n):
@@ -182,6 +305,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not full.startswith(WEB):
                     return self.send_error(403)
                 return self._file(full)
+            if path == "/api/health":
+                return self._json({"ok": True, "pid": os.getpid(),
+                                   "version": "1.3", "data": os.path.isdir(DATA)})
             if path == "/api/drives":
                 return self._json(self.api_drives())
             if path.startswith("/api/scan/"):
@@ -410,34 +536,21 @@ class Handler(BaseHTTPRequestHandler):
                 if bad in low:
                     raise ValueError("系统保护区，禁止删除：%s" % bad.strip("\\/"))
 
-            size = 0
-            if os.path.isfile(path):
-                size = os.path.getsize(path)
-            elif os.path.isdir(path):
-                for root, _dirs, files in os.walk(path):
-                    for fn in files:
-                        try:
-                            size += os.path.getsize(os.path.join(root, fn))
-                        except OSError:
-                            pass
-
-            if os.path.isfile(path) or os.path.islink(path):
-                os.remove(path)
-            elif os.path.isdir(path):
-                shutil.rmtree(path, onexc=lambda f, p, e: None)
-            elif not os.path.exists(path):
+            if not os.path.lexists(path):
                 # 目标已经不存在了：期望的结果已经达成，算完成而不是失败。
                 # 常见于重复提交同一个清单，或文件在别处已被删除。
                 rec.update({"ok": True, "size": 0, "already": True, "note": "此前已不存在"})
                 return self._log_delete(rec)
-            else:
-                raise ValueError("路径不存在")
 
-            if os.path.exists(path):
-                raise ValueError("部分内容无法删除（可能被占用或无权限）")
+            size = measure(path)
+            force_delete(path)
+
+            if os.path.lexists(path):
+                raise ValueError("还有内容没能删掉（可能正被程序占用）")
             rec.update({"ok": True, "size": size})
         except Exception as e:
-            rec["error"] = str(e)
+            rec["error"] = friendly_error(e)
+            rec["error_raw"] = "%s: %s" % (type(e).__name__, e)
         return self._log_delete(rec)
 
     @staticmethod

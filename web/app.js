@@ -4,7 +4,7 @@
  */
 
 const $ = (s) => document.querySelector(s);
-console.log("%c净盘工坊 v1.2%c 配色修复版", "background:#2c6e4f;color:#fff;padding:2px 6px;border-radius:3px", "color:#888");
+console.log("%c净盘工坊 v1.3%c 联网自愈 + 稳健删除", "background:#2c6e4f;color:#fff;padding:2px 6px;border-radius:3px", "color:#888");
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 let FF = 'system-ui, sans-serif';
 let SEP = "\\";      // 路径分隔符，由扫描结果决定
@@ -634,7 +634,7 @@ function updateFooter() {
   const list = markedNodes();
   const sum = list.reduce((s, n) => s + n.size, 0);
   $("#selinfo").innerHTML = `已标记 <b>${list.length}</b> 项 · 可释放 <b class="freed">${fmt(sum)}</b>`;
-  $("#btnDelete").disabled = DEMO || list.length === 0;
+  $("#btnDelete").disabled = DEMO || !ONLINE || list.length === 0;
   if (S.selected) renderDetailRootOnly();
 }
 
@@ -656,11 +656,13 @@ function openModal() {
     .join("");
   $("#modalOk").disabled = false;
   $("#modalOk").textContent = "确认删除";
+  S.modalMode = null;
   $("#modal").classList.add("on");
   setTimeout(() => $("#modalCancel").focus(), 60);
 }
 
 async function doDelete() {
+  if (S.modalMode === "fail") { closeModal(); return; }
   const list = markedNodes();
   if (!list.length) return;
   const btn = $("#modalOk");
@@ -680,7 +682,17 @@ async function doDelete() {
     data = await res.json();
     if (!data.ok) throw new Error(data.error || "删除失败");
   } catch (e) {
-    toast(e.name === "AbortError" ? "请求超时，请刷新确认实际结果" : "删除失败：" + e.message);
+    let msg;
+    if (e.name === "AbortError") {
+      msg = "请求超时，请刷新页面确认实际结果";
+    } else if (e instanceof TypeError) {
+      // fetch 抛 TypeError 基本都是连不上本地服务，不是文件的问题
+      setOnline(false);
+      msg = "本地服务已断开，删除没有执行。双击 启动.bat 重新启动后再试";
+    } else {
+      msg = "删除失败：" + e.message;
+    }
+    toast(msg);
     btn.textContent = "确认删除";
     btn.disabled = false;
     return;
@@ -694,8 +706,22 @@ async function doDelete() {
   } catch (e) {
     console.error("界面状态更新失败，建议刷新页面", e);
   }
-  closeModal();
   refreshDrives();
+
+  if (data.failed > 0) {
+    // 部分失败：不关弹窗，把没删掉的项和原因列出来
+    const fails = data.results.filter((r) => !r.ok);
+    $("#modalSummary").textContent = `有 ${fails.length} 项没删掉，其余已完成。原因见下：`;
+    $("#modalList").innerHTML = fails.map((r) =>
+      `<div class="mitem fail"><span class="p">${esc(r.path)}</span>` +
+      `<span class="s">${esc(r.error || "未知原因")}</span></div>`).join("");
+    $("#modalOk").textContent = "知道了";
+    S.modalMode = "fail";
+    updateFooter();
+    return;
+  }
+
+  closeModal();
   const bits = [];
   if (data.deleted) bits.push(`已删除 ${data.deleted} 项，释放 ${fmt(data.freed)}`);
   if (data.already) bits.push(`${data.already} 项此前已不存在`);
@@ -792,6 +818,34 @@ function riskOf(nd) {
 function aiFor(nd) {
   if (!nd || !S.advice || !S.advice.size) return null;
   return S.advice.get(normPath(nd.path)) || null;
+}
+
+/* ------------------------------------------------------------------ 连通性 */
+let ONLINE = true;
+
+function setOnline(ok) {
+  if (ok === ONLINE) return;
+  ONLINE = ok;
+  document.body.classList.toggle("offline", !ok);
+  if (ok) {
+    toast("服务已恢复连接，正在重新加载");
+    loadDrives();
+  } else {
+    toast("本地服务已断开，点顶部提示条里的「立即重连」或双击 启动.bat");
+  }
+}
+
+async function pingHealth() {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 2500);
+  try {
+    const r = await fetch("/api/health", { cache: "no-store", signal: ctrl.signal });
+    setOnline(r.ok);
+  } catch (_) {
+    setOnline(false);
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 /* ------------------------------------------------------------------ 加载 */
@@ -1123,8 +1177,10 @@ function showTip(nd, px, py) {
 
 function closeModal() {
   $("#modal").classList.remove("on");
+  S.modalMode = null;
   $("#modalOk").disabled = false;
   $("#modalOk").textContent = "确认删除";
+  S.modalMode = null;
 }
 
 let toastTimer = null;
@@ -1209,6 +1265,12 @@ function init() {
   bindSearch();
 
   renderLegend();
+  const rc = $("#btnReconnect");
+  if (rc) rc.addEventListener("click", () => { toast("正在重连…"); pingHealth(); });
+  pingHealth();
+  setInterval(() => {
+    if (!document.hidden) pingHealth();
+  }, 4000);
   S.zoomTo = zoomToFit;
   S.findNode = (name) => S.nodes.filter((n) => n.name === name).sort((a, b) => b.size - a.size)[0];
   S.toast = toast;

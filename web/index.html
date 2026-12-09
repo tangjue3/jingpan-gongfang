@@ -8,10 +8,16 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<div class="offline-bar" id="offlineBar">
+  <span class="dot"></span>
+  <b>本地服务已断开</b>
+  <span>删除和扫描都需要它在跑。双击项目里的 <code>启动.bat</code>，这个页面会自动恢复。</span>
+  <button class="ghost-btn sm" id="btnReconnect">立即重连</button>
+</div>
 <div class="app">
 
   <header class="topbar">
-    <div class="brand" title="净盘工坊 v1.2 · 本地只读分析"><span class="mark"></span>净盘工坊<span class="ver">v1.2</span></div>
+    <div class="brand" title="净盘工坊 v1.3 · 本地只读分析"><span class="mark"></span>净盘工坊<span class="ver">v1.3</span></div>
     <nav class="drives" id="drives"></nav>
     <div class="spacer"></div>
     <div class="meter" id="meter"></div>
