@@ -1029,6 +1029,16 @@ function aiFor(nd) {
   return S.advice.get(normPath(nd.path)) || null;
 }
 
+function remindIfStale(scannedAt) {
+  if (!scannedAt) return;
+  const t = Date.parse(scannedAt.replace(/-/g, "/"));
+  if (!t) return;
+  const days = Math.floor((Date.now() - t) / 86400000);
+  if (days >= 3) {
+    setTimeout(() => toast(`这份扫描数据是 ${days} 天前的，磁盘可能已经变了，点「重新扫描」可更新`), 1200);
+  }
+}
+
 /* ------------------------------------------------------------------ 连通性 */
 let ONLINE = true;
 
@@ -1162,6 +1172,7 @@ async function loadDrive(key) {
     $("#loadBar").style.width = "100%";
     S.loadMs = Math.round(performance.now() - t0);
     setTimeout(() => $("#loading").classList.add("off"), 120);
+    remindIfStale(raw.scanned_at);
   } catch (e) {
     showEmpty("加载失败", esc(e.message));
   }
@@ -1475,6 +1486,15 @@ function init() {
   const copyBtn = $("#btnCopy");
   if (copyBtn) copyBtn.addEventListener("click", copySummary);
   bindSearch();
+
+  // 删除过程中误关页面：大目录要删很久，提醒一下
+  window.addEventListener("beforeunload", (e) => {
+    if (S.modalMode === "deleting") {
+      e.preventDefault();
+      e.returnValue = "还有文件正在删除，关闭页面会中断";
+      return e.returnValue;
+    }
+  });
 
   renderLegend();
   const rc = $("#btnReconnect");
